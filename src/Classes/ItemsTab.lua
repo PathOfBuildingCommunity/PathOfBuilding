@@ -1409,7 +1409,6 @@ function ItemsTabClass:Load(xml, dbFileName)
 	if xml.attrib.showStatDifferences then
 		self.showStatDifferences = xml.attrib.showStatDifferences == "true"
 	end
-	self:ResetUndo()
 end
 
 function ItemsTabClass:Save(xml)
@@ -5258,7 +5257,14 @@ function ItemsTabClass:CreateUndoState()
 	state.itemOrderList = copyTable(self.itemOrderList)
 	state.slotSelItemId = { }
 	for slotName, slot in pairs(self.slots) do
-		state.slotSelItemId[slotName] = slot.selItemId
+		-- Jewel socket slots only mirror the active tree, specJewels holds the sockets of every tree
+		if not slot.nodeId then
+			state.slotSelItemId[slotName] = slot.selItemId
+		end
+	end
+	state.specJewels = { }
+	for _, spec in ipairs(self.build.treeTab.specList) do
+		state.specJewels[spec] = copyTable(spec.jewels)
 	end
 	state.itemSets = copyTableSafe(self.itemSets)
 	state.itemSetOrderList = copyTable(self.itemSetOrderList)
@@ -5273,6 +5279,21 @@ function ItemsTabClass:RestoreUndoState(state)
 	end
 	for slotName, selItemId in pairs(state.slotSelItemId) do
 		self.slots[slotName]:SetSelItemId(selItemId)
+	end
+	-- Each tree gets its whole socket table back, without removed items, before it is rebuilt, so no rebuild
+	-- sees a socket holding a removed item. A tree created, copied or converted after this state keeps its
+	-- sockets, minus the items this state does not have.
+	for _, spec in ipairs(self.build.treeTab.specList) do
+		local jewels = copyTable(state.specJewels[spec] or spec.jewels)
+		for nodeId, itemId in pairs(jewels) do
+			if not self.items[itemId] then
+				jewels[nodeId] = 0
+			end
+		end
+		if not (tableDeepEquals(jewels, spec.jewels) and tableDeepEquals(spec.jewels, jewels)) then
+			spec.jewels = jewels
+			spec:BuildClusterJewelGraphs()
+		end
 	end
 	self.itemSets = state.itemSets
 	wipeTable(self.itemSetOrderList)

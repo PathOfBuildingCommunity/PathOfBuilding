@@ -537,6 +537,8 @@ function TreeTabClass:PostLoad()
 		spec:PostLoad()
 	end
 	self.build.itemsTab:PopulateSlots()
+	-- The Items tab undo state holds the jewel sockets of every tree, so it starts once the trees are loaded
+	self.build.itemsTab:ResetUndo()
 end
 
 function TreeTabClass:Save(xml)
