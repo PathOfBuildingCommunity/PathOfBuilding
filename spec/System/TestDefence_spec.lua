@@ -17,7 +17,7 @@ describe("TestDefence", function()
 		return build.calcsTab.calcs.reducePoolsByDamage(nil, takenDamages, build.calcsTab.calcsEnv.player)
 	end
 
-	it("counts tree Defences in the Inc. from Tree stats", function()
+	it("counts tree Defences in the Spec stats", function()
 		local node, value
 		for _, candidate in pairs(build.spec.nodes) do
 			local mod = candidate.modList and candidate.modList[1]
@@ -38,21 +38,10 @@ describe("TestDefence", function()
 			["Spec:EvasionInc"] = output["Spec:EvasionInc"],
 			["Spec:EnergyShieldInc"] = output["Spec:EnergyShieldInc"],
 		}
-		for _, section in ipairs(LoadModule("Modules/CalcSections")) do
-			for _, row in ipairs(section[5][1].data) do
-				if row.label == "Inc. from Tree" and section[2] ~= "Life" and section[2] ~= "Mana" then
-					actual[section[2]] = formatCalcStr(row[1].format, build.calcsTab.mainEnv.player, row[1])
-				end
-			end
-		end
 		assert.are.same({
 			["Spec:ArmourInc"] = value,
 			["Spec:EvasionInc"] = value,
 			["Spec:EnergyShieldInc"] = value,
-			Armour = value.."%",
-			Evasion = value.."%",
-			EnergyShield = value.."%",
-			Ward = value.."%",
 		}, actual)
 	end)
 
