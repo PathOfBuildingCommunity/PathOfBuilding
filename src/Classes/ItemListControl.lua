@@ -31,7 +31,7 @@ function ItemListClass:ItemListControl(anchor, rect, itemsTab, forceTooltip)
 	self.controls.deleteUnused = new("ButtonControl"):ButtonControl({"LEFT",self.controls.sort,"RIGHT"}, {4, 0, 84, 18}, "Del Unused", function()
 		local delList = {}
 		for _, itemId in pairs(itemsTab.itemOrderList) do
-			if not itemsTab:GetEquippedSlotForItem(itemsTab.items[itemId]) and not self:FindEquippedAbyssJewel(itemId, false) and not self:FindSocketedJewel(itemId, false) then
+			if not itemsTab:GetEquippedSlotForItem(itemsTab.items[itemId]) and not self:FindEquippedAbyssJewel(itemId, false) and not self:FindSocketedJewel(itemId, false) and not itemsTab:IsItemEquippedByMercenary(itemId) then
 				t_insert(delList, itemId)
 			end
 		end
@@ -59,6 +59,19 @@ function ItemListClass:ItemListControl(anchor, rect, itemsTab, forceTooltip)
 			for _, spec in pairs(itemsTab.build.treeTab.specList) do
 				for nodeId, itemId in pairs(spec.jewels) do
 					spec.jewels[nodeId] = 0
+				end
+			end
+			for _, itemSet in pairs(itemsTab.itemSets) do
+				if itemSet.mercenaryItems then
+					wipeTable(itemSet.mercenaryItems)
+				end
+			end
+			local partyTab = itemsTab.build and itemsTab.build.partyTab
+			if partyTab and partyTab.mercenaries then
+				for _, merc in ipairs(partyTab.mercenaries) do
+					if merc.items then
+						wipeTable(merc.items)
+					end
 				end
 			end
 			wipeTable(itemsTab.itemOrderList)
@@ -163,7 +176,7 @@ function ItemListClass:UpdateList()
 			local item = self.itemsTab.items[itemId]
 			if item then
 				if selFilter == 3 or filterVal == "Unused Items" then
-					if not self.itemsTab:GetEquippedSlotForItem(item) and not self:FindEquippedAbyssJewel(itemId, false) and not self:FindSocketedJewel(itemId, false) then
+					if not self.itemsTab:GetEquippedSlotForItem(item) and not self:FindEquippedAbyssJewel(itemId, false) and not self:FindSocketedJewel(itemId, false) and not self.itemsTab:IsItemEquippedByMercenary(itemId) then
 						t_insert(newList, itemId)
 					end
 				else
@@ -255,7 +268,14 @@ function ItemListClass:GetRowValue(column, index, itemId)
 		if used == "" then
 			local slot, itemSet = self.itemsTab:GetEquippedSlotForItem(item)
 			if not slot then
-				used = "  ^9(Unused)"
+				local isMerc, mercSet = self.itemsTab:IsItemEquippedByMercenary(itemId)
+				if isMerc and mercSet and mercSet ~= self.itemsTab.activeItemSet then
+					used = "  ^9(Mercenary in '" .. (mercSet.title or "Default") .. "')"
+				elseif isMerc then
+					used = "  ^9(Mercenary)"
+				else
+					used = "  ^9(Unused)"
+				end
 			elseif itemSet then
 				used = "  ^9(Used in '" .. (itemSet.title or "Default") .. "')"
 			end
