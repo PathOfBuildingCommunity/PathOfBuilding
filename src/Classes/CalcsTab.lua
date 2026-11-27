@@ -521,6 +521,9 @@ function CalcsTabClass:PowerBuilder(disableRelevance)
 	}
 	local calcFunc, calcBase = self:GetMiscCalculator()
 	local relevance
+	if useFullDPS and calcBase.FullDPS ~= nil then
+		calcFunc = self.calcs.getFullDPSPowerCalculator(self.build, calcFunc)
+	end
 	local function calcPower(override)
 		if relevance and relevance:CanSkip(override) then
 			return relevance.output
