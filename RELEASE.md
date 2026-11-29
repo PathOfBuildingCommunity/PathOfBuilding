@@ -30,20 +30,17 @@ Updating data from the GGPK uses the PoB exporter (see CONTRIBUTING.md#exporting
 ## Skill tree updates
 
 Skill tree updates require JSON data, usually released by GGG a few days before a new
-league starts, in forum posts like
-[this one](https://www.pathofexile.com/forum/view-thread/3147480).
-The JSON data and required skill tree assets should come in a `.zip` archive.
+league starts, on https://github.com/grindinggear/skilltree-export
 
 Steps:
-1. Download the `.zip` archive.
-2. Create a new directory in `./src/TreeData` with the following schema:
+1. Create a new directory in `./src/TreeData` with the following schema:
     `<major_league_version>_<minor_league_version>`. For alternate or ruthless trees, add the suffixing as appropriate.
     For 3.14, the correct directory name would be `3_14`.
     For 3.25 Ruthless 'alternate' tree, the correct directory name would be `3_25_ruthless_alternate`.
-3. Copy the following file from the `.zip` archive root to the new directory:
+2. Copy the following file from the above repository to the new directory:
    * `data.json`.
    Note for Ruthless for example, the exported data from GGG will be `ruthless.json`, and this file should be copied into the new directory and renamed to `data.json` for the following steps to pick it up.
-4. Copy the following files from the `assets` subdirectory in the `.zip` archive to the
+3. Copy the following files from the `assets` subdirectory in the above repository to the
     new directory:
     * `mastery-active-effect-3.png`
     * `mastery-active-selected-3.png`
