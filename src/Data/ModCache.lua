@@ -15623,7 +15623,6 @@ c["Elemental Equilibrium"]={{[1]={flags=0,keywordFlags=0,name="Keystone",type="L
 c["Elemental Hit's Added Damage cannot be replaced this way"]={{},nil}
 c["Elemental Overload"]={{[1]={flags=0,keywordFlags=0,name="Keystone",type="LIST",value="Elemental Overload"},[2]={flags=0,keywordFlags=0,name="Condition:HaveElementalOverload",type="FLAG",value=true}},nil}
 c["Elemental Resistance values as inverted"]={nil,"Elemental Resistance values as inverted "}
-c["Elemental Resistance values as inverted Limited to 1 Runegraft of the Gauche"]={nil,"Elemental Resistance values as inverted Limited to 1 Runegraft of the Gauche "}
 c["Elemental Resistances are Zero"]={{[1]={flags=0,keywordFlags=0,name="FireResist",type="OVERRIDE",value=0},[2]={flags=0,keywordFlags=0,name="ColdResist",type="OVERRIDE",value=0},[3]={flags=0,keywordFlags=0,name="LightningResist",type="OVERRIDE",value=0}},nil}
 c["Elemental Resistances are capped by your highest Maximum Elemental Resistance instead"]={{[1]={flags=0,keywordFlags=0,name="ElementalResistMaxIsHighestResistMax",type="FLAG",value=true}},nil}
 c["Elemental Resistances cannot be Penetrated"]={{[1]={flags=0,keywordFlags=0,name="EnemyCannotPenFireResistance",type="FLAG",value=true},[2]={flags=0,keywordFlags=0,name="EnemyCannotPenColdResistance",type="FLAG",value=true},[3]={flags=0,keywordFlags=0,name="EnemyCannotPenLightningResistance",type="FLAG",value=true}},nil}
@@ -17304,7 +17303,6 @@ c["His Burning Message used by this Graft creates an additional geyser"]={nil,"H
 c["Historic"]={{},nil}
 c["Hit Damage with your Off Hand treats Enemy Monster"]={nil,"Hit Damage with your Off Hand treats Enemy Monster "}
 c["Hit Damage with your Off Hand treats Enemy Monster Elemental Resistance values as inverted"]={nil,"Hit Damage with your Off Hand treats Enemy Monster Elemental Resistance values as inverted "}
-c["Hit Damage with your Off Hand treats Enemy Monster Elemental Resistance values as inverted Limited to 1 Runegraft of the Gauche"]={nil,"Hit Damage with your Off Hand treats Enemy Monster Elemental Resistance values as inverted Limited to 1 Runegraft of the Gauche "}
 c["Hits Stun as though dealing 50% more Melee Fire Damage"]={nil,"Hits Stun as though dealing 50% more Melee Fire Damage "}
 c["Hits Stun as though dealing 50% more Melee Fire Damage Ignites from Stunning Melee Hits deal 20% more Damage"]={nil,"Hits Stun as though dealing 50% more Melee Fire Damage Ignites from Stunning Melee Hits deal 20% more Damage "}
 c["Hits against Enemies within 6 metres have 50% increased Critical Strike Chance"]={nil,"Hits against Enemies within 6 metres have 50% increased Critical Strike Chance "}
@@ -17842,7 +17840,6 @@ c["Limited to 1 Runegraft of the Angler"]={nil,"Limited to 1 Runegraft of the An
 c["Limited to 1 Runegraft of the Bound"]={nil,"Limited to 1 Runegraft of the Bound "}
 c["Limited to 1 Runegraft of the Combatant"]={nil,"Limited to 1 Runegraft of the Combatant "}
 c["Limited to 1 Runegraft of the Fortress"]={nil,"Limited to 1 Runegraft of the Fortress "}
-c["Limited to 1 Runegraft of the Gauche"]={nil,"Limited to 1 Runegraft of the Gauche "}
 c["Limited to 1 Runegraft of the Imbued"]={nil,"Limited to 1 Runegraft of the Imbued "}
 c["Limited to 1 Runegraft of the Jeweller"]={nil,"Limited to 1 Runegraft of the Jeweller "}
 c["Limited to 1 Runegraft of the Novamark"]={nil,"Limited to 1 Runegraft of the Novamark "}
