@@ -831,6 +831,35 @@ describe("TestDefence", function()
 			assert.are.near(unsupportedLife, minionLife, 20)
 		end)
 
+		it("gives the Companionship minion its own Energy Shield when another skill is the main skill", function()
+			local function golemBaseES(env)
+				for _, activeSkill in ipairs(env.player.activeSkillList) do
+					if activeSkill.activeEffect.grantedEffect.name == "Summon Chaos Golem" then
+						return activeSkill.minion.modDB:Sum("BASE", nil, "EnergyShield")
+					end
+				end
+			end
+			build.skillsTab:PasteSocketGroup("Summon Chaos Golem 20/0  1\nCompanionship 3/0  1")
+			build.skillsTab:PasteSocketGroup("Fireball 20/0  1")
+			build.skillsTab:PasteSocketGroup("Raise Zombie 1/0  1")
+			build.configTab.input.multiplierSummonedMinion = 1
+			build.configTab:BuildModList()
+			build.mainSocketGroup = 1
+			build.calcsTab:BuildOutput()
+			local expectedES = golemBaseES(build.calcsTab.mainEnv)
+			assert.is_true(expectedES > 0)
+
+			-- A main skill without a minion used to crash here
+			build.mainSocketGroup = 2
+			build.calcsTab:BuildOutput()
+			assert.are.equals(expectedES, golemBaseES(build.calcsTab.mainEnv))
+
+			-- A lower level main skill minion must not change the golem's Energy Shield
+			build.mainSocketGroup = 3
+			build.calcsTab:BuildOutput()
+			assert.are.equals(expectedES, golemBaseES(build.calcsTab.mainEnv))
+		end)
+
 		it("requires exactly one summoned minion for Companionship", function()
 			build.skillsTab:PasteSocketGroup("Raise Zombie 20/0  1\nCompanionship 3/0  1")
 			build.configTab.input.multiplierSummonedMinion = 2
