@@ -931,7 +931,8 @@ local function doActorMisc(env, actor)
 			local incMaxRage = modDB:Sum("INC", skillCfg, "MaximumRage")
 			if modDB:Flag(nil, "LifeAppliesToMaximumRage") then
 				-- Overwhelming Hate: increases and reductions to maximum Life also apply to maximum Rage at a percentage of their value
-				incMaxRage = incMaxRage + modDB:Sum("INC", nil, "Life") * (modDB:Max(nil, "ImprovedLifeAppliesToMaximumRage") or 100) / 100
+				-- The game rounds the converted value down, e.g. 279% increased Life at 20% gives 55%, not 55.8%
+				incMaxRage = incMaxRage + m_floor(modDB:Sum("INC", nil, "Life") * (modDB:Max(nil, "ImprovedLifeAppliesToMaximumRage") or 100) / 100)
 			end
 			local maxStacks = m_floor(modDB:Sum("BASE", skillCfg, "MaximumRage") * m_max(1 + incMaxRage / 100, 0) * modDB:More(skillCfg, "MaximumRage"))
 			local minStacks = m_min(modDB:Sum("BASE", nil, "MinimumRage"), maxStacks)

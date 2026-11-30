@@ -25,5 +25,7 @@ describe("TestOverwhelmingHate", function()
 		-- Reductions apply too, and more/less Life doesn't
 		assert.are.equal(27, maximumRage(keystone .. "\n50% reduced maximum Life"))
 		assert.are.equal(base, maximumRage(keystone .. "\n20% less maximum Life"))
+		-- The converted value is rounded down: 279% increased Life gives 55%, and 129 * 1.55 = 199.95 rounds to 199
+		assert.are.equal(199, maximumRage(keystone .. "\n+99 to Maximum Rage\n279% increased maximum Life"))
 	end)
 end)
