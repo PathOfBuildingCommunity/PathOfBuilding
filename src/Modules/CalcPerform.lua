@@ -928,7 +928,12 @@ local function doActorMisc(env, actor)
 			condList["LeechingEnergyShield"] = true
 		end
 		if modDB:Flag(nil, "Condition:CanGainRage") or modDB:Sum("BASE", nil, "RageRegen") > 0 then
-			local maxStacks = m_floor(modDB:Sum("BASE", skillCfg, "MaximumRage") * modDB:More(skillCfg, "MaximumRage"))
+			local incMaxRage = modDB:Sum("INC", skillCfg, "MaximumRage")
+			if modDB:Flag(nil, "LifeAppliesToMaximumRage") then
+				-- Overwhelming Hate: increases and reductions to maximum Life also apply to maximum Rage at a percentage of their value
+				incMaxRage = incMaxRage + modDB:Sum("INC", nil, "Life") * (modDB:Max(nil, "ImprovedLifeAppliesToMaximumRage") or 100) / 100
+			end
+			local maxStacks = m_floor(modDB:Sum("BASE", skillCfg, "MaximumRage") * m_max(1 + incMaxRage / 100, 0) * modDB:More(skillCfg, "MaximumRage"))
 			local minStacks = m_min(modDB:Sum("BASE", nil, "MinimumRage"), maxStacks)
 			local rageConfig = modDB:Sum("BASE", nil, "Multiplier:RageStack")
 			local stacks = m_max(m_min(rageConfig, maxStacks), (minStacks > 0 and minStacks) or 0)
