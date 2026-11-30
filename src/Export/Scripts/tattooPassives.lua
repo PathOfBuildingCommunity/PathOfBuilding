@@ -176,10 +176,14 @@ for i=1, passiveSkillOverridesDat.rowCount do
 	-- node name
 	tattooPassiveNode.dn = datFileRow.Name
 	-- legacy tattoo
+	local unreleased = false
 	if tattooPassiveNode.dn and tattooPassiveNode.dn ~= "" and tattooPassiveNode.ks == false then
 		local baseItemType = baseItemTypes:GetRow("Name", datFileRow.Name)
 		if baseItemType and currencyExchange:GetRow("BaseItemType", baseItemType) ~= nil then
 			tattooPassiveNode.legacy = not currencyExchange:GetRow("BaseItemType", baseItemType).EnabledInLeague
+		elseif tattooPassiveNode.m then
+			-- Runegrafts that were never in the currency exchange were never drop enabled (e.g. Runegraft of the Gauche)
+			unreleased = true
 		end
 	end
 
@@ -187,7 +191,7 @@ for i=1, passiveSkillOverridesDat.rowCount do
 	tattooPassiveNode.icon = datFileRow.Icon:gsub("%.dds$", ".png")
 	tattooPassiveNode.sd[#tattooPassiveNode.sd + 1] = limitText
 
-	if datFileRow.Id ~= "DisplayRandomKeystone" and not datFileRow.Name:match("DNT") and not datFileRow.Name:match("of the Test") then
+	if not unreleased and datFileRow.Id ~= "DisplayRandomKeystone" and not datFileRow.Name:match("DNT") and not datFileRow.Name:match("of the Test") then
 		data.nodes[datFileRow.Name] = tattooPassiveNode
 	end
 end
