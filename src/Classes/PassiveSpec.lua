@@ -2433,7 +2433,7 @@ function PassiveSpecClass:CreateUndoState()
 	return {
 		classId = self.curClassId,
 		ascendClassId = self.curAscendClassId,
-		secondaryAscendClassId = self.secondaryAscendClassId,
+		secondaryAscendClassId = self.curSecondaryAscendClassId,
 		hashList = allocNodeIdList,
 		hashOverrides = hashOverridesCopy,
 		masteryEffects = selections,
