@@ -187,10 +187,10 @@
 	<File name="Classes/PoEAPI.lua" part="program" sha1="7c36aec9aac7156dbc8330bc992142f607680618" />
 	<File name="Classes/PopupDialog.lua" part="program" sha1="2475f96e243a38dd3418dfb233207b5ed58c291a" />
 	<File name="Classes/PowerReportListControl.lua" part="program" sha1="47802eb02de22fcb7e4e6837c9dbaeda85d3d274" />
-	<File name="Classes/RadiusJewelCompute.lua" part="program" sha1="a6b8874bb905d5a46970844dca208aeb874b05b8" />
+	<File name="Classes/RadiusJewelCompute.lua" part="program" sha1="28ec10c3e122b457fad5745a7ad28465b860d265" />
 	<File name="Classes/RadiusJewelData.lua" part="program" sha1="6d4607a936d51849913e99253c7d294a811a8121" />
 	<File name="Classes/RadiusJewelDetailListControl.lua" part="program" sha1="fc651bf47cc714d5460e2e2e36f341715bbb4039" />
-	<File name="Classes/RadiusJewelFinder.lua" part="program" sha1="920479f43aa204d901e8aa3bc1d617f484c9d197" />
+	<File name="Classes/RadiusJewelFinder.lua" part="program" sha1="29bfe3a0afb058b1ab09ae11e38bc826b291a06b" />
 	<File name="Classes/RadiusJewelItemActions.lua" part="program" sha1="5fba2b7595c46e9217e1c20c47d8c818df9d07cb" />
 	<File name="Classes/RadiusJewelResultsListControl.lua" part="program" sha1="78bbfb0bf09739a76a88a119653a33fa27ab91de" />
 	<File name="Classes/RadiusJewelTooltipPlacement.lua" part="program" sha1="768fe21dcb1dff1809f4d6180d94b49374899082" />

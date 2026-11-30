@@ -276,7 +276,7 @@ end
 -- Class methods
 -- ─────────────────────────────────────────────────────────────────────────────
 
-function RadiusJewelComputeClass:buildSocketReplacementContext(calcFunc, socketId)
+function RadiusJewelComputeClass:buildSocketReplacementContext(calcFunc, socketId, baselineOutput)
 	local socketNode = self.build.spec.nodes[socketId] or self.build.spec.tree.nodes[socketId]
 	if not socketNode then
 		return nil
@@ -284,7 +284,7 @@ function RadiusJewelComputeClass:buildSocketReplacementContext(calcFunc, socketI
 	local occupancy = self:getSocketOccupancyInfo(socketId)
 	local slotName = "Jewel " .. tostring(socketId)
 	local baselineItem = occupancy.isOccupied and occupancy.item or buildReplacementItem(occupancy.slot)
-	local baselineOutput = calcFunc({
+	baselineOutput = baselineOutput or calcFunc({
 		addNodes = { [socketNode] = true },
 		repSlotName = slotName,
 		repItem = baselineItem,
@@ -650,6 +650,7 @@ function RadiusJewelComputeClass:computeBestVariantSocketImpact(request)
 	impactStat = normalizeImpactStat(impactStat)
 	local calcFunc, baseOutput = self.build.calcsTab:GetMiscCalculator()
 	local realBaseline = self:getImpactValue(impactStat, baseOutput)
+	local baselineOutput = request.compareToCurrentBuild and baseOutput or nil
 
 	local results = { }
 	for socketIndex, socket in ipairs(sockets) do
@@ -658,7 +659,7 @@ function RadiusJewelComputeClass:computeBestVariantSocketImpact(request)
 		local socketAllowed, occupancy = self:socketMatchesOccupiedMode(socket.id, occupiedMode)
 		local socketBasePoints = self:getSocketBasePoints(socket, occupancy)
 		if socketAllowed and (not maxTotalPoints or socketBasePoints <= maxTotalPoints) then
-			local replacementContext = self:buildSocketReplacementContext(calcFunc, socket.id)
+			local replacementContext = self:buildSocketReplacementContext(calcFunc, socket.id, baselineOutput)
 			local socketNode = replacementContext.socketNode
 			local bestResult
 			for variantIndex, variant in ipairs(variants) do

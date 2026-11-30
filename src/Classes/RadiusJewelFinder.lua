@@ -1372,13 +1372,15 @@ local function runRadiusJewelCompute(self, context)
 						local equippedList = self:findEquippedJewelSockets(jewelType, partition.representative)
 						local removedJewels = equippedList.atLimit and self:removeEquippedJewels(equippedList) or { }
 						computeState.computeContext.removedJewels = removedJewels
-						local socketResults, partitionBaseline = computeJewelType(self, jewelType,
-							makeComputeRequest(partition.variants, partitionProgress))
+						local request = makeComputeRequest(partition.variants, partitionProgress)
+						-- A single removal matches the jewel that the action replaces or moves.
+						request.compareToCurrentBuild = #removedJewels == 1
+						local socketResults, partitionBaseline = computeJewelType(self, jewelType, request)
 						baseline = baseline or partitionBaseline
 						self:restoreEquippedJewels(removedJewels)
 						computeState.computeContext.removedJewels = nil
 
-						for _, row in ipairs(buildComputeRows(jewelType, socketResults, partitionBaseline, equippedList)) do
+						for _, row in ipairs(buildComputeRows(jewelType, socketResults, partitionBaseline, equippedList, request.compareToCurrentBuild)) do
 							local bestRow = bestRowBySocket[row.socketId]
 							if not bestRow or row.delta > bestRow.delta then
 								bestRowBySocket[row.socketId] = row
@@ -1484,7 +1486,7 @@ local function runRadiusJewelCompute(self, context)
 					local socketResults, baseline
 					local rows
 					local useVariantPartitions = strategy.usesVariantPartitions
-						and displayedVariants and #displayedVariants > 1
+						and displayedVariants and #displayedVariants > 0
 					if useVariantPartitions then
 						if hasVariantGroups() and selectedVariantGroup and selectedVariantGroup.value ~= ALL_VARIANT_GROUPS_VALUE then
 							itemLabel = selectedVariantGroup.name
@@ -1495,11 +1497,6 @@ local function runRadiusJewelCompute(self, context)
 						local equippedList = self:findEquippedJewelSockets(selectedJewelType, equippedVariant)
 						local removedJewels = equippedList.atLimit and self:removeEquippedJewels(equippedList) or { }
 						computeState.computeContext.removedJewels = removedJewels
-						if strategy.usesVariantPartitions and displayedVariants and #displayedVariants > 0
-						and hasVariantGroups() and selectedVariantGroup
-						and selectedVariantGroup.value ~= ALL_VARIANT_GROUPS_VALUE then
-							itemLabel = selectedVariantGroup.name
-						end
 						socketResults, baseline = computeJewelType(self, selectedJewelType, computeRequest)
 						self:restoreEquippedJewels(removedJewels)
 						computeState.computeContext.removedJewels = nil
@@ -2297,7 +2294,7 @@ local function buildRadiusJewelPopupContext(self)
 		}
 		return tracker
 	end
-	local function buildComputeRows(jewelType, socketResults, baseline, equippedList)
+	local function buildComputeRows(jewelType, socketResults, baseline, equippedList, compareToCurrentBuild)
 		local strategy = getJewelStrategy(jewelType)
 		local rows = { }
 		for _, r in ipairs(socketResults) do
@@ -2306,7 +2303,7 @@ local function buildRadiusJewelPopupContext(self)
 			local existingSocketId
 			for _, entry in ipairs(rowEquippedList) do
 				equippedSocketIds[entry.socketId] = true
-				if rowEquippedList.atLimit then
+				if rowEquippedList.atLimit and not compareToCurrentBuild then
 					existingSocketId = existingSocketId or entry.socketId
 				end
 			end

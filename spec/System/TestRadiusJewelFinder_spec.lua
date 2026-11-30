@@ -677,6 +677,33 @@ describe("RadiusJewelFinder #radius-jewel", function()
 			assertResultsCleared(reopenedPopup)
 		end)
 
+		it("compares a limited variant replacement with the equipped jewel", function()
+			local socketId = 61419
+			local item = new("Item"):Item("Rarity: Unique\n" .. RadiusJewelData.mustGetUniqueRawText("The Light of Meaning"))
+			item:BuildModList()
+			build.itemsTab:AddItem(item, true)
+			build.itemsTab.sockets[socketId]:SetSelItemId(item.id)
+			build.buildFlag = true
+			runCallback("OnFrame")
+			local equippedLife = build.calcsTab.mainOutput.Life
+
+			local finder = makeFinder()
+			finder.buildJewelSockets = function()
+				return { { id = socketId, label = "Equipped socket" } }
+			end
+			local popup = finder:Open()
+			local controls = popup.controls
+			controls.jewelTypeSelect.selFunc(assert(findControlIndex(controls.jewelTypeSelect.list, "The Light of Meaning")))
+			controls.jewelVariantSelect.selFunc(assert(findControlIndex(controls.jewelVariantSelect.list, "Lightning Damage")))
+			controls.impactStatSelect.selFunc(assert(findControlIndex(controls.impactStatSelect.list, "Life")))
+			controls.occupiedModeSelect.selFunc(assert(findControlIndex(controls.occupiedModeSelect.list, "All occupied")))
+			runPopupCompute(popup)
+
+			local row = controls.resultsList.list[1]
+			assert.is_true(row.compareOutput.Life < equippedLife)
+			assert.are.same({ equippedLife, row.compareOutput.Life - equippedLife }, { row.baseOutput.Life, row.delta })
+		end)
+
 		it("isolates grouped limit identities for All variants and All jewels Compute", function()
 			local sourceSocketId = 36634
 			local targetSocketId = 61419
@@ -724,8 +751,8 @@ describe("RadiusJewelFinder #radius-jewel", function()
 					return { }, 100
 				end
 				observedPartitions[limitKey] = sourceSlot.selItemId
-				local sourceDelta = limitKey == "The Red Nightmare" and 10 or 1
-				local targetDelta = limitKey == "The Red Nightmare" and 15 or 2
+				local sourceDelta = limitKey == "The Red Nightmare" and 3 or 1
+				local targetDelta = limitKey == "The Red Nightmare" and 5 or 2
 				return {
 					{ socket = request.sockets[1], variant = request.variants[1], delta = sourceDelta, baseOutput = { }, compareOutput = { } },
 					{ socket = request.sockets[2], variant = request.variants[1], delta = targetDelta, baseOutput = { }, compareOutput = { } },
