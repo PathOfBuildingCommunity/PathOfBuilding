@@ -1030,6 +1030,25 @@ describe("TestDefence", function()
 			assert.are.equals(1000, build.calcsTab.mainOutput.TotalSpectreLife)
 		end)
 
+		it("calculates Energy Shield for a secondary Spectre that receives redirected damage", function()
+			build.spectreList = { "Metadata/Monsters/LeagueAzmeri/PitifulFabrication02Spectre__" }
+			build.skillsTab:PasteSocketGroup("Fireball 20/0  1")
+			build.skillsTab:PasteSocketGroup("Raise Spectre 20/0  1")
+			build.mainSocketGroup = 1
+			build.configTab:BuildModList()
+			build.configTab.modList:NewMod("takenFromSpectresBeforeYou", "BASE", 15, "Test")
+			build.calcsTab:BuildOutput()
+
+			local env = build.calcsTab.mainEnv
+			local spectre = env.player.activeSkillList[2].minion
+			local baseLife = math.floor(spectre.lifeTable[spectre.level] * spectre.minionData.life)
+			local expectedES = math.floor(baseLife * (spectre.minionData.energyShield * (data.gameConstants["EnergyShieldRatioOfLife"] / 100)))
+			assert.is_nil(env.minion)
+			assert.is_true(expectedES > 0)
+			assert.are.equals(expectedES, spectre.modDB:Sum("BASE", nil, "EnergyShield"))
+			assert.is_true(env.player.output.TotalSpectreLife > 0)
+		end)
+
 		it("combines different Spectres without depending on the first one's Life", function()
 			local chieftain = "Metadata/Monsters/BloodChieftain/MonkeyChiefBloodEnrage"
 			local meatsack = "Metadata/Monsters/LeagueAzmeri/SpecialCorpses/TankyZombieHigh"
