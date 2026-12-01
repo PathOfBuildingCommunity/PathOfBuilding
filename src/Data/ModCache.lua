@@ -22525,7 +22525,7 @@ c["When you Kill a Rare Monster, 25% chance to gain one of its Modifiers for 10 
 c["When you Kill a Rare Monster, 26% chance to gain one of its Modifiers for 10 seconds"]={nil,"When you Kill a Rare Monster, 26% chance to gain one of its Modifiers for 10 seconds "}
 c["When you Kill a Rare Monster, 30% chance to gain one of its Modifiers for 10 seconds"]={nil,"When you Kill a Rare Monster, 30% chance to gain one of its Modifiers for 10 seconds "}
 c["When you Kill a Rare Monster, 36% chance to gain one of its Modifiers for 10 seconds"]={nil,"When you Kill a Rare Monster, 36% chance to gain one of its Modifiers for 10 seconds "}
-c["When you Kill a Rare monster, you gain its Modifiers for 60 seconds"]={nil,"When you Kill a Rare monster, you gain its Modifiers for 60 seconds "}
+c["When you Kill a Rare monster, you gain its Modifiers for 60 seconds"]={{[1]={flags=0,keywordFlags=0,name="Condition:HeadhunterEquipped",type="FLAG",value=true}},nil}
 c["When you Kill a Shocked Enemy, inflict an equivalent Shock on each Enemy within 2 metres"]={nil,"When you Kill a Shocked Enemy, inflict an equivalent Shock on each Enemy within 2 metres "}
 c["When you Kill a Shocked Enemy, inflict an equivalent Shock on each Enemy within 2 metres When you Kill an Ignited Enemy, inflict an equivalent Ignite on each Enemy within 2 metres"]={nil,"When you Kill a Shocked Enemy, inflict an equivalent Shock on each Enemy within 2 metres When you Kill an Ignited Enemy, inflict an equivalent Ignite on each Enemy within 2 metres "}
 c["When you Kill a Shocked Enemy, inflict an equivalent Shock on each nearby Enemy"]={nil,"When you Kill a Shocked Enemy, inflict an equivalent Shock on each nearby Enemy "}
