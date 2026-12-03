@@ -667,4 +667,63 @@ describe("RadiusJewelFinder actions #radius-jewel", function()
 		assertUndoRestores(before, undoCount)
 	end)
 
+	local function socketVariantInCopiedTree(sourceSocketId)
+		local jewelType = findJewelType("Unnatural Instinct")
+		local foulbornVariant
+		for _, variant in ipairs(jewelType.variants) do
+			if variant.isFoulborn then
+				foulbornVariant = variant
+				break
+			end
+		end
+		build.itemsTab.sockets[sourceSocketId]:SetSelItemId(0)
+		local sourceItem = addJewelToSocket(findVariant(jewelType, "Normal").rawText, sourceSocketId)
+		local otherTree = build.treeTab:CopyTree(build.treeTab.activeSpec, "Other tree")
+		build.itemsTab:ResetUndo()
+		return foulbornVariant, sourceItem, otherTree
+	end
+
+	it("keeps a limited variant changed in place socketed in another tree", function()
+		local socketId = 36634
+		local foulbornVariant, sourceItem, otherTree = socketVariantInCopiedTree(socketId)
+		local otherTreeSocketAllocated = otherTree.allocNodes[socketId] ~= nil
+		local finder = support.makeFinder()
+		local plan = finder.itemActions:buildPlan({
+			socketId = socketId,
+			socketLabel = "Variant target",
+			targetIdentity = foulbornVariant.variantIdentity,
+			targetRawText = foulbornVariant.rawText,
+		})
+
+		assert.are.equal(sourceItem.id, plan.sourceItemId)
+		assert.is_true(finder.itemActions:executePlan(plan))
+		local activeItemId = build.itemsTab.sockets[socketId].selItemId
+		assert.are_not.equal(sourceItem.id, activeItemId)
+		assert.is_true(build.itemsTab.items[activeItemId].foulborn)
+		assert.are.equal(sourceItem.id, otherTree.jewels[socketId])
+		assert.is_true(build.itemsTab.items[sourceItem.id] == sourceItem)
+		assert.are.equal(otherTreeSocketAllocated, otherTree.allocNodes[socketId] ~= nil)
+	end)
+
+	it("keeps a limited variant moved to another socket unchanged in another tree", function()
+		local sourceSocketId = 36634
+		local targetSocketId = 61419
+		build.itemsTab.sockets[targetSocketId]:SetSelItemId(0)
+		local foulbornVariant, sourceItem, otherTree = socketVariantInCopiedTree(sourceSocketId)
+		local finder = support.makeFinder()
+		local plan = finder.itemActions:buildPlan({
+			socketId = targetSocketId,
+			socketLabel = "Variant target",
+			targetIdentity = foulbornVariant.variantIdentity,
+			targetRawText = foulbornVariant.rawText,
+		})
+
+		assert.are.equal("move", plan.kind)
+		assert.is_true(finder.itemActions:executePlan(plan))
+		assert.are.equal(sourceItem.id, otherTree.jewels[sourceSocketId])
+		assert.is_true(build.itemsTab.items[sourceItem.id] == sourceItem)
+		assert.is_false(sourceItem.foulborn)
+		assert.is_true(build.itemsTab.items[build.itemsTab.sockets[targetSocketId].selItemId].foulborn)
+	end)
+
 end)

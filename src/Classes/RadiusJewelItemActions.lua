@@ -314,6 +314,19 @@ function RadiusJewelItemActions:isPlanCurrent(plan)
 	return not plan.sourceItemId or getItemStateKey(itemsTab.items[plan.sourceItemId]) == plan.sourceItemStateKey
 end
 
+local function isJewelSocketedInOtherTree(build, itemId)
+	for _, spec in pairs(build.treeTab.specList) do
+		if spec ~= build.spec then
+			for _, jewelId in pairs(spec.jewels) do
+				if jewelId == itemId then
+					return true
+				end
+			end
+		end
+	end
+	return false
+end
+
 ---@param plan RadiusJewelActionPlan
 function RadiusJewelItemActions:executePlan(plan)
 	local itemsTab = self.build.itemsTab
@@ -326,7 +339,11 @@ function RadiusJewelItemActions:executePlan(plan)
 	local targetSocket = itemsTab.sockets[plan.targetSocketId]
 	local targetItem = plan.sourceMatchesTarget and sourceItem or makeTargetItem(plan.targetRawText)
 	local changesVariantInPlace = sourceItem and not plan.sourceMatchesTarget and sourceSocket == targetSocket
-	if sourceItem and not plan.sourceMatchesTarget and not changesVariantInPlace then
+	-- Items are shared by every tree, so a variant change must not rewrite or delete
+	-- a jewel that another tree still sockets.
+	local sourceSocketedInOtherTree = sourceItem and not plan.sourceMatchesTarget
+		and isJewelSocketedInOtherTree(self.build, sourceItem.id)
+	if sourceItem and not plan.sourceMatchesTarget and not changesVariantInPlace and not sourceSocketedInOtherTree then
 		targetItem.id = sourceItem.id
 	end
 	if not targetItem.id or targetItem ~= itemsTab.items[targetItem.id] then
@@ -336,9 +353,10 @@ function RadiusJewelItemActions:executePlan(plan)
 		sourceSocket:SetSelItemId(0)
 	end
 	targetSocket:SetSelItemId(targetItem.id)
-	if changesVariantInPlace then
-		-- Keep the final item count stable, but use a new ID so normal Undo restoration
-		-- changes the socket selection and rebuilds variant-dependent passive graphs.
+	if changesVariantInPlace and not sourceSocketedInOtherTree then
+		-- Keep the final item count stable when no other tree sockets the source, but use a
+		-- new ID so normal Undo restoration changes the socket selection and rebuilds
+		-- variant-dependent passive graphs.
 		itemsTab:DeleteItem(sourceItem, true)
 	end
 	itemsTab:PopulateSlots()
