@@ -817,7 +817,7 @@ MovementVelocityUniqueAmulet5
 Khatal's Geyser
 Lapis Amulet
 League: Mirage
-Source: No longer obtainable
+Source: Drops from Astral monsters or unique{Ridan, Afarud Commander} in a Mirage
 Implicits: 1
 IntelligenceImplicitAmulet1
 CannotUseLifeFlaskUnique__1
@@ -830,7 +830,7 @@ ManaFlaskEffectsAreNotRemovedAtFullManaUnique__1
 Khatal's Weeping
 Lapis Amulet
 League: Mirage
-Source: No longer obtainable
+Source: Drops from Mirage encounters
 Implicits: 1
 IntelligenceImplicitAmulet1
 IncreasedLifeUnique__127

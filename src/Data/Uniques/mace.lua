@@ -75,7 +75,7 @@ Adds (24-30) to (34-40) Physical Damage
 The Desecrated Chalice
 Coronal Maul
 League: Mirage
-Source: No longer obtainable
+Source: Drops from Mirage encounters
 Implicits: 1
 20% increased Area of Effect
 (120-160)% increased Physical Damage
@@ -250,7 +250,7 @@ Count as Blocking Attack Damage from the first target Hit with each Shield Attac
 The Sacred Chalice
 Coronal Maul
 League: Mirage
-Source: No longer obtainable
+Source: Drops from Astral monsters or unique{Ridan, Afarud Commander} in a Mirage
 Implicits: 1
 20% increased Area of Effect
 (120-160)% increased Physical Damage
@@ -564,7 +564,7 @@ Implicits: 2
 The Sands of Time
 Tyrant's Sekhem
 League: Mirage
-Source: No longer obtainable
+Source: Drops from unique{Saresh, of the Weeping Black}
 Implicits: 1
 26% increased Elemental Damage
 Trigger level 20 Suspend in Time on Casting a Spell
