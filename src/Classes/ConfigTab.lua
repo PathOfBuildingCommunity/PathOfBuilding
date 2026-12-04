@@ -944,6 +944,7 @@ function ConfigTabClass:Load(xml, fileName)
 				configSet.autoActivity = node.attrib.autoActivity
 				configSet.autoBaseId = tonumber(node.attrib.autoBaseId)
 				configSet.autoSourceHash = node.attrib.autoSourceHash
+				configSet.autoBaseModsHash = node.attrib.autoBaseModsHash
 			end
 			self.configSetOrderList[index] = configSetId
 			self.configSets[configSetId].customModsList = { }
@@ -1029,6 +1030,7 @@ function ConfigTabClass:Save(xml)
 		if configSet.autoActivity and configSet.autoBaseId then
 			child.attrib.autoActivity = configSet.autoActivity
 			child.attrib.autoBaseId = tostring(configSet.autoBaseId)
+			child.attrib.autoBaseModsHash = configSet.autoBaseModsHash
 			child.attrib.autoSourceHash = autoSetup.SourceHash(self, configSet)
 			for k, v in pairsSortByKey(autoSetup.CaptureOverrides(self, configSet)) do
 				local node = { elem = "Override", attrib = { name = k } }
@@ -1338,6 +1340,7 @@ function ConfigTabClass:CreateUndoState()
 	local configSet = self.configSets[self.activeConfigSetId]
 	return {
 		configSetId = configSet.id,
+		autoBaseModsHash = configSet.autoBaseModsHash,
 		input = copyTable(configSet.input),
 		placeholder = copyTable(configSet.placeholder),
 		customModsList = copyTable(configSet.customModsList)
@@ -1362,6 +1365,9 @@ function ConfigTabClass:RestoreUndoState(state)
 		if state.placeholder then
 			wipeTable(configSet.placeholder)
 			for k, v in pairs(state.placeholder) do configSet.placeholder[k] = v end
+		end
+		if state.autoBaseModsHash and configSet.autoActivity then
+			configSet.autoBaseModsHash = state.autoBaseModsHash
 		end
 		if state.customModsList then
 			configSet.customModsList = copyTable(state.customModsList)
@@ -1423,7 +1429,7 @@ function ConfigTabClass:CopyConfigSet(configSetId, newConfigSetName)
 	newConfigSet.id = #self.configSets + 1
 	newConfigSet.title = newConfigSetName or configSet.title .. " (Copy)"
 	newConfigSet.autoActivity, newConfigSet.autoBaseId = nil, nil
-	newConfigSet.autoOverrides, newConfigSet.autoSourceHash = nil, nil
+	newConfigSet.autoOverrides, newConfigSet.autoSourceHash, newConfigSet.autoBaseModsHash = nil, nil, nil
 	t_insert(self.configSets, newConfigSet)
 	t_insert(self.configSetOrderList, newConfigSet.id)
 	self.modFlag = true
