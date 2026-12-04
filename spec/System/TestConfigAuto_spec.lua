@@ -364,6 +364,44 @@ describe("TestConfigAuto", function()
 			_G.GetTime, auto.BuildSetup, common.xml.SaveXMLFile = saved.getTime, saved.buildSetup, saved.saveXML
 		end)
 
+		it("refreshes mapping conditions when switching weapons with the same main skill", function()
+			local wand = new("Item"):Item("Rarity: RARE\nSetup Test\nDriftwood Wand\nImplicits: 0\n" .. killMods)
+			build.itemsTab:AddItem(wand, true)
+			build.itemsTab.slots["Weapon 1"]:SetSelItemId(wand.id)
+			draw()
+			local config = setup(2)
+			assert.is_true(config.input.conditionKilledRecently)
+			build.itemsTab.controls.weaponSwap2:Click()
+			draw()
+			assert.is_nil(config.input.conditionKilledRecently)
+			build.itemsTab.controls.weaponSwap1:Click()
+			draw()
+			assert.is_true(config.input.conditionKilledRecently)
+		end)
+
+		it("inherits changed custom groups across reload and preserves a local edit until reset", function()
+			local config = setup(2)
+			local generated = ui.Active(config)
+			local baseId = generated.autoBaseId
+			config:SetActiveConfigSet(baseId)
+			config.configSets[baseId].customModsList[1].text = "+100 to maximum Life"
+			loadBuildFromXML(build:SaveDB("code"), "Inactive inherited groups")
+			config = build.configTab
+			assert.is_true(ui.Select(config, "maps"))
+			generated = ui.Active(config)
+			assert.are.equal("+100 to maximum Life", generated.customModsList[1].text)
+
+			generated.customModsList[1].text = "+25 to maximum Life"
+			config:SetActiveConfigSet(baseId)
+			config.configSets[baseId].customModsList[1].text = "+200 to maximum Life"
+			loadBuildFromXML(build:SaveDB("code"), "Inactive edited groups")
+			config = build.configTab
+			assert.is_true(ui.Select(config, "maps"))
+			assert.are.equal("+25 to maximum Life", ui.Active(config).customModsList[1].text)
+			assert.is_true(ui.Select(config, "maps", true))
+			assert.are.equal("+200 to maximum Life", ui.Active(config).customModsList[1].text)
+		end)
+
 		it("keeps the standard configuration form visible beneath the setup row", function()
 			local config = setup(1)
 			for _, name in ipairs({ "setSelect", "setManage", "search", "toggleConfigs", "sectionAnchor" }) do

@@ -279,7 +279,7 @@ local function sourceStamp(config, base)
 	settings.showDetails = false
 	return textOf({
 		base.id, base.input, base.placeholder, base.customModsList or { },
-		items, build.itemsTab.activeItemSetId or 0,
+		items, build.itemsTab.activeItemSetId or 0, secondaryWeapons = build.itemsTab.activeItemSet.useSecondWeaponSet or nil,
 		groups, build.skillsTab.activeSkillSetId or 0, build.mainSocketGroup or 0,
 		nodes, spec and spec.masterySelections or { },
 		spec and { spec.treeVersion, spec.curClassId, spec.curAscendClassId, spec.curSecondaryAscendClassId } or { },
@@ -337,11 +337,23 @@ local function savedBaseline(set)
 	return { input = copyTable(set.input), overrides = copyTable(set.autoOverrides or { }, true) }
 end
 
+local function customModsHash(set)
+	return common.sha1(textOf(set.customModsList or { }))
+end
+
+-- Compare with the last inherited groups so editing the base does not look like a local edit.
+local function hasCustomModsOverride(set)
+	return set.autoBaseModsHash ~= customModsHash(set)
+end
+
 -- Config sets read from a file keep their saved values; nothing is regenerated
 -- until the build actually changes.
 function M.Loaded(config)
 	for _, set in pairs(config.configSets) do
-		if baseFor(config, set) then
+		local base = baseFor(config, set)
+		if base then
+			-- Older saves have no recorded baseline; preserve any existing differences.
+			set.autoBaseModsHash = set.autoBaseModsHash or customModsHash(base)
 			-- Older generated sets wrote false for native default-on checkboxes; restore
 			-- the default unless the player recorded that value as an override.
 			local overrides = set.autoOverrides or { }
@@ -383,9 +395,10 @@ local function regenerate(config, base, set, activity, stamp, reset)
 	if reset then set.autoOverrides = nil end
 	applyOverrides(draft.input, overrides)
 	-- Custom modifiers edited in the generated set are kept
-	if not reset and not created and textOf(set.customModsList or { }) ~= textOf(base.customModsList or { }) then
+	if not reset and not created and hasCustomModsOverride(set) then
 		draft.customModsList = set.customModsList
 	end
+	set.autoBaseModsHash = customModsHash(base)
 	local changed = created or not scanner.SameSetupValues(set, draft)
 	if changed then
 		set.input, set.placeholder, set.customModsList = draft.input, draft.placeholder, draft.customModsList
@@ -641,7 +654,7 @@ local function inspectSaved(config, set)
 	end
 	state = state or { baseline = savedBaseline(set) }
 	applyOverrides(draft.input, M.CaptureOverrides(config, set))
-	if textOf(set.customModsList or { }) ~= textOf(base.customModsList or { }) then
+	if hasCustomModsOverride(set) then
 		draft.customModsList = set.customModsList
 	end
 	state.summary, state.outdated = summary, not scanner.SameSetupValues(set, draft)
