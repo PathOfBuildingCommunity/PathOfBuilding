@@ -530,6 +530,14 @@ function CalcsTabClass:PowerBuilder(disableRelevance)
 		end
 		return calcFunc(override, useFullDPS, calcOptions)
 	end
+	-- A selected metric only needs the signed gain from each candidate.
+	local function calcNodePower(override)
+		local output = calcPower(override)
+		if self.powerStat and self.powerStat.stat and not self.powerStat.ignoreForNodes then
+			return self:CalculatePowerStat(self.powerStat, output, calcBase)
+		end
+		return output
+	end
 	local cache = { }
 	local radiusNodes = { }
 	for _, jewel in ipairs(self.mainEnv.radiusJewelList) do
@@ -589,7 +597,7 @@ function CalcsTabClass:PowerBuilder(disableRelevance)
 
 	local function calculateAddNodePower(power, distance, node, output, buildPathNodes)
 		if self.powerStat and self.powerStat.stat and not self.powerStat.ignoreForNodes then
-			power.singleStat = self:CalculatePowerStat(self.powerStat, output, calcBase)
+			power.singleStat = output
 			if node.path and not node.ascendancyName then
 				newPowerMax.singleStat = m_max(newPowerMax.singleStat, power.singleStat)
 				power.pathPower = power.singleStat
@@ -667,7 +675,7 @@ function CalcsTabClass:PowerBuilder(disableRelevance)
 			if not node.alloc and node.modKey ~= "" and not self.mainEnv.grantedPassives[nodeId] then
 				local key = nodePowerCacheKey(node, radiusNodes)
 				if not cache[key] then
-					cache[key] = calcPower({ addNodes = { [node] = true } })
+					cache[key] = calcNodePower({ addNodes = { [node] = true } })
 				end
 				local output = cache[key]
 				calculateAddNodePower(node.power, distance, node, output, function()
@@ -680,11 +688,11 @@ function CalcsTabClass:PowerBuilder(disableRelevance)
 			elseif node.alloc and node.modKey ~= "" and not self.mainEnv.grantedPassives[nodeId] then
 				local key = nodePowerCacheKey(node, radiusNodes)
 				if not cache[key] then
-					cache[key] = calcPower({ removeNodes = { [node] = true } })
+					cache[key] = calcNodePower({ removeNodes = { [node] = true } })
 				end
 				local output = cache[key]
 				if self.powerStat and self.powerStat.stat and not self.powerStat.ignoreForNodes then
-					node.power.singleStat = self:CalculatePowerStat(self.powerStat, output, calcBase)
+					node.power.singleStat = output
 					if node.depends and not node.ascendancyName then
 						node.power.pathPower = node.power.singleStat
 						local pathNodes = { }
@@ -728,7 +736,7 @@ function CalcsTabClass:PowerBuilder(disableRelevance)
 					if effectNode.modKey ~= "" then
 						local key = nodePowerCacheKey(effectNode, radiusNodes)
 						if not cache[key] then
-							cache[key] = calcPower({ addNodes = { [effectNode] = true } })
+							cache[key] = calcNodePower({ addNodes = { [effectNode] = true } })
 						end
 						local output = cache[key]
 						node.power.masteryEffects[effect.id] = { }
@@ -777,10 +785,10 @@ function CalcsTabClass:PowerBuilder(disableRelevance)
 		if useClusterPower and not node.alloc and node.modKey ~= "" and not self.mainEnv.grantedPassives[node.id] then
 			local key = nodePowerCacheKey(node, radiusNodes)
 			if not cache[key] then
-				cache[key] = calcPower({ addNodes = { [node] = true } })
+				cache[key] = calcNodePower({ addNodes = { [node] = true } })
 			end
 			local output = cache[key]
-			node.power.singleStat = self:CalculatePowerStat(self.powerStat, output, calcBase)
+			node.power.singleStat = output
 			nodeIndex = nodeIndex + 1
 			if coroutine.running() and GetTime() - start > 100 then
 				if self.build.powerBuilderProgressCallback then
