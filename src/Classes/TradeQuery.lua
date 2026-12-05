@@ -1048,7 +1048,7 @@ local function normaliseBenchCraftLine(line)
 		:match("^%s*(.-)%s*$")
 end
 
-function TradeQueryClass:GetBenchCraftAvailability(item)
+function TradeQueryClass:GetBenchCraftAvailability(item, allowEmpty)
 	if item.corrupted or item.mirrored or item.rareLikeUnique then
 		return
 	end
@@ -1057,7 +1057,7 @@ function TradeQueryClass:GetBenchCraftAvailability(item)
 		return
 	end
 	local explicitModLines = item.explicitModLines or { }
-	if #explicitModLines == 0 then
+	if #explicitModLines == 0 and not allowEmpty then
 		return
 	end
 	local occupied = { Prefix = 0, Suffix = 0 }
@@ -1237,7 +1237,7 @@ function TradeQueryClass:GetBestBenchCraftEvaluation(item, slotName, calcFunc, b
 		and craftState and craftState.count == 1 and craftState.limit == 1 then
 		evaluationItem, replacedCraft = getItemWithoutCraftedMods(item)
 		if evaluationItem then
-			available = self:GetBenchCraftAvailability(evaluationItem)
+			available = self:GetBenchCraftAvailability(evaluationItem, true)
 		end
 	end
 	if not available or (available.Prefix == 0 and available.Suffix == 0) then

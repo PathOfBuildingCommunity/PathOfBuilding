@@ -482,12 +482,17 @@ describe("TradeQuery", function()
 			assert.are.equal(main.defaultItemAffixQuality or 0.5, previewModLine.range)
 		end)
 
-		it("replaces an existing bench craft when the item is otherwise full", function()
-			local evaluation = evaluate(makeRareRing(3, 2, { "{crafted}{suffix}+20 to Dexterity" }), { suffixCraft })
+		it("replaces an existing bench craft", function()
+			for _, itemString in ipairs({
+				makeRareRing(3, 2, { "{crafted}{suffix}+20 to Dexterity" }),
+				makeRareRing(0, 0, { "{crafted}{suffix}+20 to Dexterity" }),
+			}) do
+				local evaluation = evaluate(itemString, { suffixCraft })
 
-			assert.is_truthy(evaluation.benchCraftItemString:find("to Strength", 1, true))
-			assert.is_not_nil(evaluation.benchCraftReplaced)
-			assert.is_nil(evaluation.benchCraftItemString:find("+20 to Dexterity", 1, true))
+				assert.is_not_nil(evaluation.benchCraftReplaced)
+				assert.is_truthy(evaluation.benchCraftItemString:find("to Strength", 1, true))
+				assert.is_nil(evaluation.benchCraftItemString:find("+20 to Dexterity", 1, true))
+			end
 		end)
 
 		it("does not replace a fractured crafted modifier", function()
