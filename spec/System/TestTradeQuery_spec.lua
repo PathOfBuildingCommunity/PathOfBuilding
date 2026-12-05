@@ -455,6 +455,18 @@ describe("TradeQuery", function()
 			assert.are.equal(2, tradeQuery:GetResultEvaluation(1, 1, calcFunc, baseOutput)[1].weight)
 		end)
 
+		it("does not publish changed weights over a suspended evaluation's prior result", function()
+			local _, tradeQuery, calcFunc, baseOutput = evaluate(makeRareRing(3, 2), { suffixCraft })
+			tradeQuery.statSortSelectionList = { { stat = "Life", weightMult = 2 } }
+			local pending = coroutine.create(function()
+				tradeQuery:GetResultEvaluation(1, 1, calcFunc, baseOutput, coroutine.yield)
+			end)
+			assert.is_true(coroutine.resume(pending))
+			assert.are.equal("suspended", coroutine.status(pending))
+
+			assert.are.equal(3, tradeQuery:GetResultEvaluation(1, 1, calcFunc, baseOutput)[1].weight)
+		end)
+
 		it("does not evaluate crafts unavailable for the item type", function()
 			local amuletCraft = makeCraft({ type = "Prefix", group = "IncreasedLife", modTags = { "life" },
 				types = { Amulet = true }, line = "+(51-55) to maximum Life" })
