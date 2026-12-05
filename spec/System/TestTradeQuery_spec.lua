@@ -13,6 +13,27 @@ describe("TradeQuery", function()
 		tradeQuery.resultTbl[1] = results or { { } }
 		return tradeQuery
 	end
+
+	for _, state in ipairs({
+		{ name = "ranked row", field = "sortedResultTbl" },
+		{ name = "backing listing", field = "resultTbl", row = { } },
+	}) do
+		it("ignores a stale result callback after clearing its " .. state.name, function()
+			local tradeQuery = newEvaluationQuery({ {
+				item_string = "Rarity: RARE\nTest Ring\nGold Ring", amount = 1, currency = "chaos",
+			} })
+			tradeQuery.itemsTab.activeItemSet, tradeQuery.itemsTab.slots = { }, { }
+			tradeQuery.slotTables[1] = { slotName = "Ring 1" }
+			tradeQuery.sortedResultTbl[1] = { { index = 1 } }
+			tradeQuery:PriceItemRowDisplay(1, nil, 0, 20)
+			tradeQuery[state.field][1] = state.row
+
+			assert.has_no.errors(function()
+				tradeQuery.controls.resultDropdown1.tooltipFunc(new("Tooltip"):Tooltip(), "DROP", 1)
+			end)
+		end)
+	end
+
 	describe("result sorting", function()
 		it("ignores row metadata in Highest Weight order", function()
 			mock_tradeQuery.resultTbl[1] = { { }, { }, { } }

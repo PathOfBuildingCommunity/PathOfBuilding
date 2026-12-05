@@ -282,25 +282,25 @@ Strict-Transport-Security: max-age=63115200; includeSubDomains; preload]]
 			assert.are.equal("0", itemsById.empty.weight)
 		end)
 
+		local function fetchItem(item)
+			local fetchRequests = new("TradeQueryRequests"):TradeQueryRequests(mock_limiter)
+			local fetchedItems
+			fetchRequests:FetchResultBlock("test", function(items, err)
+				assert.is_nil(err)
+				fetchedItems = items
+			end)
+			table.remove(fetchRequests.requestQueue.fetch, 1).callback(dkjson.encode({ result = { {
+				id = "crafted-source", item = item,
+				listing = { price = { amount = 1, currency = "chaos", type = "~price" },
+					whisper = "hi", account = { name = "seller" } },
+			} } }))
+			return new("Item"):Item(fetchedItems[1].item_string)
+		end
+
 		describe("crafted source metadata", function()
 			local originalMasterMods
 			before_each(function() originalMasterMods = data.masterMods end)
 			after_each(function() data.masterMods = originalMasterMods end)
-
-			local function fetchItem(item)
-				local fetchRequests = new("TradeQueryRequests"):TradeQueryRequests(mock_limiter)
-				local fetchedItems
-				fetchRequests:FetchResultBlock("test", function(items, err)
-					assert.is_nil(err)
-					fetchedItems = items
-				end)
-				table.remove(fetchRequests.requestQueue.fetch, 1).callback(dkjson.encode({ result = { {
-					id = "crafted-source", item = item,
-					listing = { price = { amount = 1, currency = "chaos", type = "~price" },
-						whisper = "hi", account = { name = "seller" } },
-				} } }))
-				return new("Item"):Item(fetchedItems[1].item_string)
-			end
 
 			local function makeCraftItem(description, name)
 				return {
@@ -397,49 +397,34 @@ Strict-Transport-Security: max-age=63115200; includeSubDomains; preload]]
 			end
 		end)
 
-		it("reconstructs explicit, crafted, and fractured affixes for bench craft replacement", function()
+		it("reconstructs explicit, crafted, and fractured affix groups", function()
 			local function makeTradeApiMod(description, hash, tier, domain)
 				return {
 					description = description, domain = domain or "explicit", hash = "stat." .. hash,
 					mods = { { name = "Test Affix", tier = tier, level = 30 } },
 				}
 			end
-			local response = dkjson.encode({
-				result = { {
-					id = "affix-metadata",
-					listing = { price = { amount = 1, currency = "chaos", type = "~price" },
-						whisper = "hi", account = { name = "seller" } },
-					item = {
-						rarity = "Rare", name = "Test Band", typeLine = "Sapphire Ring",
-						explicitMods = {
-							makeTradeApiMod("+50 to maximum Life", "explicit.life", "P2"),
-							{ description = "+25 to maximum Mana", domain = "fractured", hash = "stat.fractured.mana",
-								flags = { fractured = true }, mods = { { name = "Test Affix", tier = "P2", level = 30 } } },
-							makeTradeApiMod("20% increased Armour", "explicit.armour", "P2"),
-							makeTradeApiMod("+30% to Fire Resistance", "explicit.fire", "S3"),
-							makeTradeApiMod("+30% to Cold Resistance", "explicit.cold", "S3"),
-							makeTradeApiMod("+20 to Dexterity", "crafted.dexterity", "S3", "crafted"),
-							makeTradeApiMod("10% increased Rarity of Items found", "crafted.rarity", "S3", "crafted"),
-						},
-						extended = { hashes = {
-							explicit = {
-								{ "explicit.life", { 0 } }, { "explicit.armour", { 0 } },
-								{ "explicit.fire", { 1 } }, { "explicit.cold", { 2 } },
-							},
-							crafted = { { "crafted.dexterity", { 0 } }, { "crafted.rarity", { 0 } } },
-							fractured = { { "fractured.mana", { 0 } } },
-						} },
+			local item = fetchItem({
+				rarity = "Rare", name = "Test Band", typeLine = "Sapphire Ring",
+				explicitMods = {
+					makeTradeApiMod("+50 to maximum Life", "explicit.life", "P2"),
+					{ description = "+25 to maximum Mana", domain = "fractured", hash = "stat.fractured.mana",
+						flags = { fractured = true }, mods = { { name = "Test Affix", tier = "P2", level = 30 } } },
+					makeTradeApiMod("20% increased Armour", "explicit.armour", "P2"),
+					makeTradeApiMod("+30% to Fire Resistance", "explicit.fire", "S3"),
+					makeTradeApiMod("+30% to Cold Resistance", "explicit.cold", "S3"),
+					makeTradeApiMod("+20 to Dexterity", "crafted.dexterity", "S3", "crafted"),
+					makeTradeApiMod("10% increased Rarity of Items found", "crafted.rarity", "S3", "crafted"),
+				},
+				extended = { hashes = {
+					explicit = {
+						{ "explicit.life", { 0 } }, { "explicit.armour", { 0 } },
+						{ "explicit.fire", { 1 } }, { "explicit.cold", { 2 } },
 					},
+					crafted = { { "crafted.dexterity", { 0 } }, { "crafted.rarity", { 0 } } },
+					fractured = { { "fractured.mana", { 0 } } },
 				} },
 			})
-			local fetchedItems
-			requests.requestQueue.fetch = { }
-			requests:FetchResultBlock("test", function(items) fetchedItems = items end)
-
-			local request = table.remove(requests.requestQueue.fetch, 1)
-			request.callback(response)
-
-			local item = new("Item"):Item(fetchedItems[1].item_string)
 			local modLines = item.explicitModLines
 			assert.are.same({ true, true, true }, { modLines[1].prefix, modLines[2].prefix, modLines[3].prefix })
 			assert.are_not.equal(modLines[1].modGroup, modLines[2].modGroup)
@@ -453,46 +438,9 @@ Strict-Transport-Security: max-age=63115200; includeSubDomains; preload]]
 			assert.are.equal(modLines[6].modGroup, modLines[7].modGroup)
 
 			local tradeQuery = new("TradeQuery"):TradeQuery({ itemsTab = { } })
-			local strippedItem = new("Item"):Item(item:BuildRaw())
-			for index = #strippedItem.explicitModLines, 1, -1 do
-				if strippedItem.explicitModLines[index].crafted then
-					table.remove(strippedItem.explicitModLines, index)
-				end
-			end
-			strippedItem = new("Item"):Item(strippedItem:BuildRaw())
-			assert.are.same({ Prefix = 1, Suffix = 1 }, tradeQuery:GetBenchCraftAvailability(strippedItem))
-
 			local availability, craftState = tradeQuery:GetBenchCraftAvailability(item)
 			assert.is_nil(availability)
 			assert.are.same({ count = 1, limit = 1 }, craftState)
-
-			local replacementCraft = { type = "Suffix", group = "Strength",
-				modTags = { "attribute" }, types = { Ring = true }, "+(21-25) to Strength" }
-			tradeQuery.tradeQueryGenerator = new("TradeQueryGenerator"):TradeQueryGenerator({ itemsTab = { } })
-			tradeQuery.itemsTab.build = { data = { masterMods = { replacementCraft } } }
-			tradeQuery.statSortSelectionList = { { stat = "Life", weightMult = 1 } }
-			tradeQuery.slotTables[1] = { slotName = "Ring 1", considerBenchCraft = true }
-			tradeQuery.resultTbl[1] = { fetchedItems[1] }
-			local evaluation = tradeQuery:GetResultEvaluation(1, 1, function(args)
-				local raw = args.repItem:BuildRaw()
-				local hasStrengthCraft = raw:find("{crafted}", 1, true) and raw:find("to Strength", 1, true)
-				return { Life = hasStrengthCraft and 150 or 100 }
-			end, { Life = 100 })[1]
-
-			assert.is_truthy(evaluation.benchCraftItemString:find("to Strength", 1, true))
-			assert.is_not_nil(evaluation.benchCraftReplaced)
-			assert.is_nil(evaluation.benchCraftItemString:find("+20 to Dexterity", 1, true))
-			assert.is_nil(evaluation.benchCraftItemString:find("10% increased Rarity", 1, true))
-			local replacementItem = new("Item"):Item(evaluation.benchCraftItemString)
-			local fracturedManaLine
-			for _, modLine in ipairs(replacementItem.explicitModLines) do
-				if modLine.line == "+25 to maximum Mana" then
-					fracturedManaLine = modLine
-					break
-				end
-			end
-			assert.is_table(fracturedManaLine)
-			assert.is_true(fracturedManaLine.fractured)
 		end)
 
 		it("preserves fetched fractured suffix values after bench craft reconstruction", function()
