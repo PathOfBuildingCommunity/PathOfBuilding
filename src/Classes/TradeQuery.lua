@@ -1309,9 +1309,10 @@ function TradeQueryClass:GetResultEvaluation(row_idx, result_index, calcFunc, ba
 	if not self.lastComparedWeightList[row_idx] then
 		self.lastComparedWeightList[row_idx] = { }
 	end
-	-- A shared calculator is an optimization, not a cache bypass. Reuse the result
-	-- whenever the build outputs and selected weights still match.
+	-- GetMiscCalculator keeps a stable function until the build is recalculated.
+	-- Selected base outputs alone do not identify that calculation context.
 	if result.evaluation
+		and result.evaluationCalcFunc == calcFunc
 		and tableDeepEquals(onlyWeightedBaseOutput, self.onlyWeightedBaseOutput[row_idx][result_index])
 		and tableDeepEquals(self.statSortSelectionList, self.lastComparedWeightList[row_idx][result_index]) then
 		return result.evaluation
@@ -1389,6 +1390,7 @@ function TradeQueryClass:GetResultEvaluation(row_idx, result_index, calcFunc, ba
 			benchCraftReplaced = benchCraftReplaced,
 		}}
 	end
+	result.evaluationCalcFunc = calcFunc
 	return result.evaluation
 end
 

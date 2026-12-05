@@ -414,6 +414,26 @@ describe("TradeQuery", function()
 			assert.are.equal(2, calls)
 		end)
 
+		it("reevaluates crafts for a new calculator with the same weighted base", function()
+			local _, tradeQuery, _, baseOutput = evaluate(makeRareRing(3, 2), { suffixCraft })
+			local evaluation = tradeQuery:GetResultEvaluation(1, 1, function(args)
+				return craftOutput(args, { ["to Strength"] = 200 })
+			end, baseOutput)[1]
+
+			assert.are.equal(2, evaluation.weight)
+		end)
+
+		it("does not assign a new calculator to a suspended evaluation's prior result", function()
+			local _, tradeQuery, _, baseOutput = evaluate(makeRareRing(3, 2), { suffixCraft })
+			local calcFunc = function(args) return craftOutput(args, { ["to Strength"] = 200 }) end
+			local pending = coroutine.create(function()
+				tradeQuery:GetResultEvaluation(1, 1, calcFunc, baseOutput, coroutine.yield)
+			end)
+			assert.is_true(coroutine.resume(pending))
+
+			assert.are.equal(2, tradeQuery:GetResultEvaluation(1, 1, calcFunc, baseOutput)[1].weight)
+		end)
+
 		it("does not evaluate crafts unavailable for the item type", function()
 			local amuletCraft = makeCraft({ type = "Prefix", group = "IncreasedLife", modTags = { "life" },
 				types = { Amulet = true }, line = "+(51-55) to maximum Life" })
