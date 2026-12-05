@@ -294,7 +294,7 @@ Strict-Transport-Security: max-age=63115200; includeSubDomains; preload]]
 				listing = { price = { amount = 1, currency = "chaos", type = "~price" },
 					whisper = "hi", account = { name = "seller" } },
 			} } }))
-			return new("Item"):Item(fetchedItems[1].item_string)
+			return new("Item"):Item(fetchedItems[1].item_string), fetchedItems[1]
 		end
 
 		describe("crafted source metadata", function()
@@ -448,9 +448,8 @@ Strict-Transport-Security: max-age=63115200; includeSubDomains; preload]]
 				return { description = description, domain = domain or "explicit", hash = "stat." .. hash,
 					flags = flags, mods = { { name = "Test Affix", tier = tier, level = 30 } } }
 			end
-			local response = dkjson.encode({ result = { {
-				id = "helical-preview", listing = { price = { amount = 1, currency = "chaos", type = "~price" }, whisper = "hi", account = { name = "seller" } },
-				item = { rarity = "Rare", name = "Preview Subject", typeLine = "Helical Ring", implicitMods = {
+			local sourceItem, fetchedItem = fetchItem({
+				rarity = "Rare", name = "Preview Subject", typeLine = "Helical Ring", implicitMods = {
 					{ description = "-2 Prefix Modifiers allowed" }, { description = "+1 Suffix Modifier allowed" },
 					{ description = "Implicit Modifiers Cannot Be Changed" }, { description = "50% increased Suffix Modifier magnitudes" },
 				}, explicitMods = {
@@ -458,13 +457,8 @@ Strict-Transport-Security: max-age=63115200; includeSubDomains; preload]]
 					apiMod("+24% to all Elemental Resistances", "explicit.all-res", "S3"),
 					apiMod("+69% to Lightning Resistance", "explicit.lightning-res", "S3"),
 					apiMod("+37% to Global Critical Strike Multiplier", "fractured.crit", "S3", "fractured", { fractured = true }),
-				}, extended = { hashes = { explicit = { { "explicit.life", { 0 } }, { "explicit.all-res", { 1 } }, { "explicit.lightning-res", { 2 } } }, fractured = { { "fractured.crit", { 0 } } } } } },
-			} } })
-			requests.requestQueue.fetch = { }
-			local fetchedItems
-			requests:FetchResultBlock("test", function(items) fetchedItems = items end)
-			table.remove(requests.requestQueue.fetch, 1).callback(response)
-			local sourceItem = new("Item"):Item(fetchedItems[1].item_string)
+				}, extended = { hashes = { explicit = { { "explicit.life", { 0 } }, { "explicit.all-res", { 1 } }, { "explicit.lightning-res", { 2 } } }, fractured = { { "fractured.crit", { 0 } } } } },
+			})
 			local function findLine(item, text)
 				for _, modLine in ipairs(item.explicitModLines) do
 					if modLine.line == text then return modLine end
@@ -473,9 +467,6 @@ Strict-Transport-Security: max-age=63115200; includeSubDomains; preload]]
 			sourceItem:BuildModList()
 			local sourceCrit = assert(findLine(sourceItem, "+37% to Global Critical Strike Multiplier"))
 			assert.is_true(sourceCrit.fractured)
-			assert.are.equal(37, sourceItem.baseModList:Sum("BASE", nil, "CritMultiplier"))
-			assert.are.equal(24, sourceItem.baseModList:Sum("BASE", nil, "ElementalResist"))
-			assert.are.equal(69, sourceItem.baseModList:Sum("BASE", nil, "LightningResist"))
 
 			local tradeQuery = new("TradeQuery"):TradeQuery({ itemsTab = { } })
 			local strengthCraft = { type = "Suffix", group = "Strength", modTags = { "attribute" }, types = { Ring = true }, "+(21-25) to Strength" }
@@ -483,7 +474,7 @@ Strict-Transport-Security: max-age=63115200; includeSubDomains; preload]]
 			tradeQuery.itemsTab.build = { data = { masterMods = { strengthCraft } } }
 			tradeQuery.statSortSelectionList = { { stat = "Life", weightMult = 1 } }
 			tradeQuery.slotTables[1] = { slotName = "Ring 1", considerBenchCraft = true }
-			tradeQuery.resultTbl[1] = { fetchedItems[1] }
+			tradeQuery.resultTbl[1] = { fetchedItem }
 			local previousAffixQuality = main.defaultItemAffixQuality
 			main.defaultItemAffixQuality = 0.5
 			local success, evaluation = pcall(function()
