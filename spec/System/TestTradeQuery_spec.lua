@@ -172,6 +172,8 @@ describe("TradeQuery", function()
 			main.api.authToken = nil
 			mock_tradeQuery.controls.bestButton1.onClick()
 			assert.same(generatedQuery, encodedQuery)
+			assert.are.equal("https://www.pathofexile.com/trade/search/sony/Hardcore%20Test/encoded", mock_tradeQuery.controls.uri1.buf)
+			assert.is_true(mock_tradeQuery.controls.uri1.validURL)
 			assert.are.equal(0, #mock_tradeQuery.tradeQueryRequests.requestQueue.search)
 		end)
 
@@ -190,6 +192,7 @@ describe("TradeQuery", function()
 			assert.are.equal(5, dkjson.decode(finalSearch.body).query.stats[1].value.min)
 			finalSearch.callback([[{"id":"final","total":10,"result":["item1"]}]])
 			assert.are.equal(finalSearch.body, mock_tradeQuery.lastQueries[1])
+			assert.are.equal("https://www.pathofexile.com/trade/search/sony/Hardcore%20Test/final", mock_tradeQuery.controls.uri1.buf)
 		end)
 
 		for _, group in ipairs({
