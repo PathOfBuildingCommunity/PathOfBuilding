@@ -1373,7 +1373,8 @@ function TradeQueryClass:GetResultEvaluation(row_idx, result_index, calcFunc, ba
 		local benchCraft, benchCraftItemString, benchCraftLineIndexes, benchCraftReplaced, benchCraftFullOutput
 		if slotTbl.considerBenchCraft then
 			local evaluationPlan = resultRow.benchCraftEvaluationPlan
-			if evaluationPlan and not tableDeepEquals(self.statSortSelectionList, evaluationPlan.statWeights) then
+			if evaluationPlan and (evaluationPlan.calcFunc ~= calcFunc
+				or not tableDeepEquals(self.statSortSelectionList, evaluationPlan.statWeights)) then
 				evaluationPlan = nil
 			end
 			output, weight, benchCraft, benchCraftItemString, benchCraftLineIndexes, benchCraftReplaced, benchCraftFullOutput = self:GetBestBenchCraftEvaluation(item, slotName, calcFunc, baseOutput, output, weight, evaluationPlan, yieldFunc)

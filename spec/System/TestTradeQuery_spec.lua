@@ -436,9 +436,22 @@ describe("TradeQuery", function()
 		end)
 
 		it("reevaluates crafts for a new calculator with the same weighted base", function()
-			local _, tradeQuery, _, baseOutput = evaluate(makeRareRing(3, 2), { suffixCraft })
+			local dexterityCraft = makeCraft({ type = "Suffix", group = "Dexterity", line = "+25 to Dexterity" })
+			local calls = 0
+			local calcFunc = function(args)
+				calls = calls + 1
+				return craftOutput(args, { Strength = 150, Dexterity = 125 })
+			end
+			local generator = new("TradeQueryGenerator"):TradeQueryGenerator({ itemsTab = { } })
+			generator.modWeights = { { tradeModId = "test.stat" } }
+			generator.calcContext.calcFunc = calcFunc
+			local plan = generator:CreateBenchCraftEvaluationPlan({ { stat = "Life", weightMult = 1 } })
+			mock_queryGen.EstimateBenchCraftWeight = function(_, craft) return craft == suffixCraft and 2 or 1 end
+			local _, tradeQuery, _, baseOutput = evaluate(makeRareRing(3, 2), { suffixCraft, dexterityCraft }, calcFunc, nil, plan)
+			assert.are.equal(2, calls)
+
 			local evaluation = tradeQuery:GetResultEvaluation(1, 1, function(args)
-				return craftOutput(args, { ["to Strength"] = 200 })
+				return craftOutput(args, { Strength = 125, Dexterity = 200 })
 			end, baseOutput)[1]
 
 			assert.are.equal(2, evaluation.weight)
@@ -667,16 +680,17 @@ describe("TradeQuery", function()
 				statOrder = { 1 }, line = "+(1-1) to Strength" })
 			local actualBest = makeCraft({ type = "Suffix", group = "ActualBest",
 				statOrder = { 2 }, line = "+(2-2) to Dexterity" })
-			local evaluationPlan = { statWeights = { { stat = "Life", weightMult = 1 } } }
+			local calls = 0
+			local calcFunc = function(args)
+				calls = calls + 1
+				return craftOutput(args, { Dexterity = 300, Strength = 200 })
+			end
+			local evaluationPlan = { statWeights = { { stat = "Life", weightMult = 1 } }, calcFunc = calcFunc }
 			mock_queryGen.EstimateBenchCraftWeight = function(_, craft, receivedPlan)
 				assert.are.equal(evaluationPlan, receivedPlan)
 				return craft == predictedBest and 2 or 1
 			end
-			local calls = 0
-			local evaluation = evaluate(makeRareRing(3, 2), { actualBest, predictedBest }, function(args)
-				calls = calls + 1
-				return craftOutput(args, { Dexterity = 300, Strength = 200 })
-			end, nil, evaluationPlan)
+			local evaluation = evaluate(makeRareRing(3, 2), { actualBest, predictedBest }, calcFunc, nil, evaluationPlan)
 			assert.are.equal(2, calls)
 			assert.is_truthy(evaluation.benchCraftItemString:find("Strength", 1, true))
 		end)
@@ -692,21 +706,22 @@ describe("TradeQuery", function()
 				line = "+20 to maximum Life" })
 			local generalWorse = makeCraft({ type = "Prefix", group = "IncreasedMana", level = 30,
 				line = "+20 to maximum Mana" })
-			local evaluationPlan = { statWeights = { { stat = "Life", weightMult = 1 } } }
 			mock_queryGen.EstimateBenchCraftWeight = function(_, craft)
 				return craft == generalBest and 2 or 1
 			end
 			local evaluatedLines = { }
-			evaluate(makeRareRing(2, 3), {
-				localStunLow, localStunHigh, localEnergyShield, generalWorse, generalBest,
-			}, function(args)
+			local calcFunc = function(args)
 				for _, modLine in ipairs(args.repItem.explicitModLines or { }) do
 					if modLine.crafted then
 						evaluatedLines[modLine.line] = true
 					end
 				end
 				return { Life = 100 }
-			end, nil, evaluationPlan)
+			end
+			local evaluationPlan = { statWeights = { { stat = "Life", weightMult = 1 } }, calcFunc = calcFunc }
+			evaluate(makeRareRing(2, 3), {
+				localStunLow, localStunHigh, localEnergyShield, generalWorse, generalBest,
+			}, calcFunc, nil, evaluationPlan)
 			assert.is_nil(evaluatedLines["11% increased Stun Duration on Enemies"])
 			assert.is_true(evaluatedLines["22% increased Stun Duration on Enemies"])
 			assert.is_true(evaluatedLines["+10 to maximum Energy Shield"])
@@ -719,30 +734,30 @@ describe("TradeQuery", function()
 				modTags = { "attribute" }, line = "+20 to Strength" })
 			local lifeCraft = makeCraft({ type = "Suffix", group = "LifeRegeneration",
 				modTags = { "life" }, line = "Regenerate 20 Life per second" })
-			local evaluationPlan = { statWeights = { { stat = "Life", weightMult = 1 } } }
+			local calcFunc = function(args) return craftOutput(args, { Strength = 200 }) end
+			local evaluationPlan = { statWeights = { { stat = "Life", weightMult = 1 } }, calcFunc = calcFunc }
 			mock_queryGen.EstimateBenchCraftWeight = function(_, craft, _, valueScalar)
 				return (craft == attributeCraft and 100 or 110) * valueScalar
 			end
 			local itemString = makeRareRing(3, 2)
 				:gsub("Implicits: 0", "Catalyst: Intrinsic\nCatalystQuality: 20\nImplicits: 0")
-			local evaluation = evaluate(itemString, { lifeCraft, attributeCraft }, function(args)
-				return craftOutput(args, { Strength = 200 })
-			end, nil, evaluationPlan)
+			local evaluation = evaluate(itemString, { lifeCraft, attributeCraft }, calcFunc, nil, evaluationPlan)
 			assert.is_truthy(evaluation.benchCraftItemString:find("Strength", 1, true))
 		end)
 
 		it("falls back to exhaustive evaluation when stat weights changed after the query", function()
 			local strengthCraft = makeCraft({ type = "Suffix", group = "Strength", line = "+1 to Strength" })
 			local dexterityCraft = makeCraft({ type = "Suffix", group = "Dexterity", line = "+2 to Dexterity" })
-			local stalePlan = { statWeights = { { stat = "Life", weightMult = 2 } } }
+			local calls = 0
+			local calcFunc = function(args)
+				calls = calls + 1
+				return craftOutput(args, { Dexterity = 190, Strength = 150 })
+			end
+			local stalePlan = { statWeights = { { stat = "Life", weightMult = 2 } }, calcFunc = calcFunc }
 			mock_queryGen.EstimateBenchCraftWeight = function(_, _, receivedPlan)
 				assert.is_nil(receivedPlan)
 			end
-			local calls = 0
-			local evaluation = evaluate(makeRareRing(3, 2), { strengthCraft, dexterityCraft }, function(args)
-				calls = calls + 1
-				return craftOutput(args, { Dexterity = 190, Strength = 150 })
-			end, nil, stalePlan)
+			local evaluation = evaluate(makeRareRing(3, 2), { strengthCraft, dexterityCraft }, calcFunc, nil, stalePlan)
 			assert.are.equal(3, calls)
 			assert.are.equal(190, evaluation.output.Life)
 			assert.is_truthy(evaluation.benchCraftItemString:find("Dexterity", 1, true))

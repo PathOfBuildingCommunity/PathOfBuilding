@@ -208,6 +208,7 @@ function TradeQueryGeneratorClass:CreateBenchCraftEvaluationPlan(statWeights)
 	end
 	return {
 		statWeights = copyTable(statWeights or { }),
+		calcFunc = self.calcContext.calcFunc,
 		weightsByTradeMod = weightsByTradeMod,
 		craftWeights = { },
 	}
