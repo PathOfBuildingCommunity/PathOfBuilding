@@ -1894,7 +1894,7 @@ you can add them, copy the link here, and press "Price Item" to evaluate the ite
 		craftedItem.explicitModLines = ordered
 		return craftedItem, craftedModLines
 	end
-	local function addListingPreviewIfApplicable(tooltip, evaluation, tooltipSlot, listingItem)
+	local function addListingPreviewIfApplicable(tooltip, evaluation, tooltipSlot, listingItem, result)
 		if not evaluation or not evaluation.benchCraftItemString or not self:IsBenchCraftPreviewActive() then
 			return
 		end
@@ -1902,7 +1902,10 @@ you can add them, copy the link here, and press "Price Item" to evaluate the ite
 		tooltip.listingPreviewTooltip = previewTooltip
 		previewTooltip:Clear()
 		self.itemsTab:AddItemTooltip(previewTooltip, listingItem, tooltipSlot)
-		tooltip.childTooltips = { previewTooltip }
+		previewTooltip:AddSeparator(10)
+		previewTooltip:AddLine(14, colorCodes.TIP .. "Original listing")
+		previewTooltip:AddLine(16, string.format("^7Price: %s %s", result.amount, result.currency))
+		tooltip.comparisonTooltip = previewTooltip
 	end
 	controls["resultDropdown"..row_idx].tooltipFunc = function(tooltip, dropdown_mode, dropdown_index, dropdown_display_string)
 		local sortedRow = self.sortedResultTbl[row_idx]
@@ -1932,7 +1935,7 @@ you can add them, copy the link here, and press "Price Item" to evaluate the ite
 		end
 		addMegalomaniacCompareToTooltipIfApplicable(tooltip, pb_index)
 		local benchCraftEvaluation = addBenchCraftToTooltipIfApplicable(tooltip, result)
-		addListingPreviewIfApplicable(tooltip, benchCraftEvaluation, tooltipSlot, item)
+		addListingPreviewIfApplicable(tooltip, benchCraftEvaluation, tooltipSlot, item, result)
 		tooltip:AddSeparator(10)
 		local eval = result.evaluation
 		if eval and eval[1] and eval[1].statDetails then
