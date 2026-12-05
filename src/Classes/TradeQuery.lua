@@ -948,10 +948,6 @@ function TradeQueryClass:ProcessResultEvaluations()
 	end
 end
 
-function TradeQueryClass:IsBenchCraftPreviewActive()
-	return IsKeyDown("CTRL")
-end
-
 -- Method to reduce the full output to only the values that were 'weighted'
 function TradeQueryClass:ReduceOutput(output)
 	local smallOutput = {}
@@ -1901,7 +1897,7 @@ you can add them, copy the link here, and press "Price Item" to evaluate the ite
 		return craftedItem, craftedModLines
 	end
 	local function addListingPreviewIfApplicable(tooltip, evaluation, tooltipSlot, listingItem, result)
-		if not evaluation or not evaluation.benchCraftItemString or not self:IsBenchCraftPreviewActive() then
+		if not evaluation or not evaluation.benchCraftItemString or not IsKeyDown("CTRL") then
 			return
 		end
 		local previewTooltip = tooltip.listingPreviewTooltip or new("Tooltip"):Tooltip()
