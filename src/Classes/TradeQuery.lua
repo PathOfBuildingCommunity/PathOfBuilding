@@ -1161,6 +1161,9 @@ local function getItemWithoutCraftedMods(item)
 	local replacedCraftType
 	for _, modLine in ipairs(strippedItem.explicitModLines or { }) do
 		if modLine.crafted then
+			if modLine.fractured then
+				return
+			end
 			for line in modLine.line:gmatch("[^\r\n]+") do
 				t_insert(replacedCraftLines, line)
 			end

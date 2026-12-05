@@ -449,6 +449,12 @@ describe("TradeQuery", function()
 			assert.is_nil(evaluation.benchCraftItemString:find("+20 to Dexterity", 1, true))
 		end)
 
+		it("does not replace a fractured crafted modifier", function()
+			local evaluation = evaluate(makeRareRing(3, 2, { "{crafted}{fractured}{suffix}+20 to Dexterity" }), { suffixCraft })
+
+			assertNoCraft(evaluation, "fractured craft is locked")
+		end)
+
 		it("keeps an existing bench craft when every replacement is worse", function()
 			local evaluation = evaluate(makeRareRing(1, 1, { "{crafted}{prefix}+50 to maximum Life" }), { suffixCraft })
 
@@ -483,9 +489,11 @@ describe("TradeQuery", function()
 		it("allows another bench craft with multiple crafted modifiers", function()
 			local evaluation = evaluate(makeRareRing(1, 1, {
 				"{crafted}{suffix}Can have up to 3 Crafted Modifiers",
+				"{crafted}{fractured}{suffix}+20 to Dexterity",
 			}), { prefixCraft })
 
 			assert.is_truthy(evaluation.benchCraftItemString:find("maximum Life", 1, true))
+			assert.is_truthy(evaluation.benchCraftItemString:find("{fractured}", 1, true))
 			assert.is_nil(evaluation.benchCraftReplaced)
 		end)
 
