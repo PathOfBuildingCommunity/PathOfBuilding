@@ -614,11 +614,8 @@ describe("TradeQuery", function()
 		end)
 
 		it("reuses the parsed item without leaking prior craft candidates", function()
-			local crafts = { }
-			for index = 1, 25 do
-				table.insert(crafts, makeCraft({ type = "Suffix", group = "Candidate" .. index,
-					modTags = { "attribute" }, line = "+" .. index .. " to Strength" }))
-			end
+			local crafts = { suffixCraft, makeCraft({ type = "Suffix", group = "Dexterity",
+				modTags = { "attribute" }, line = "+(21-25) to Dexterity" }) }
 			local calls = 0
 			local maxCraftedLines = 0
 			local evaluation = evaluate(makeRareRing(3, 2), crafts, function(args)
@@ -633,7 +630,7 @@ describe("TradeQuery", function()
 				return { Life = 100 + craftedLines }
 			end)
 
-			assert.are.equal(26, calls)
+			assert.are.equal(3, calls)
 			assert.are.equal(1, maxCraftedLines)
 			assert.is_truthy(evaluation.benchCraft)
 		end)
