@@ -4,6 +4,81 @@ describe("TestConfig", function()
 		runCallback("OnFrame")
 	end)
 
+	local stealMod = "When you Kill a Rare monster, you gain its Modifiers for 60 seconds"
+	local function equip(slot, name, base, mods)
+		local item = new("Item"):Item("Rarity: UNIQUE\n" .. name .. "\n" .. base .. "\nImplicits: 0\n" .. mods .. "\n")
+		build.itemsTab:AddItem(item, true)
+		build.itemsTab.slots[slot]:SetSelItemId(item.id)
+	end
+	local function calculate(preset, souls)
+		if preset then build.configTab.input.headhunterBuffPreset = preset end
+		if souls then build.configTab.input.multiplierSoulEater = souls end
+		build.configTab:BuildModList()
+		build.buildFlag = true
+		runCallback("OnFrame")
+		return build.calcsTab.mainOutput, build.calcsTab.mainEnv.player.modDB
+	end
+
+	it("applies HH presets and ignores stale souls without another source", function()
+		build.skillsTab:PasteSocketGroup("Freezing Pulse 20/0  1")
+		equip("Belt", "Headhunter", "Leather Belt", stealMod)
+		local base = copyTable(calculate("OFF", 45))
+		-- Preset, projectiles, fire resistance, increased speed, life as ES, stun immunity.
+		for _, c in ipairs({ { "LOW", 1, 18, 72.5, 20, false }, { "MODERATE", 2, 37, 145, 40, false }, { "HIGH", 3, 56, 217.5, 60, false }, { "FULL", 4, 75, 295, 80, true }, { "OFF", 0, 0, 0, 0, false } }) do
+			local out, db = calculate(c[1])
+			assert.are.equal(base.ProjectileCount + c[2], out.ProjectileCount)
+			assert.are.equal(base.FireResistTotal + c[3], out.FireResistTotal)
+			assert.are.near(base.Speed * round(1 + c[4] / 100, 2), out.Speed, 0.001)
+			assert.are.equal(c[5], db:Sum("BASE", nil, "LifeGainAsEnergyShield"))
+			assert.are.equal(c[6], not not db:Flag(nil, "StunImmune"))
+		end
+		build.itemsTab.slots.Belt:SetSelItemId(0)
+		local out, db = calculate("FULL")
+		assert.are.near(base.Speed, out.Speed, 0.001)
+		assert.are.equal(base.ProjectileCount, out.ProjectileCount)
+		assert.is_false(not not db:Flag(nil, "StunImmune"))
+	end)
+
+	it("keeps HH Off by default and saves manual choices independently of bosses", function()
+		equip("Belt", "Headhunter", "Leather Belt", stealMod)
+		for _, boss in ipairs({ "None", "Boss", "Pinnacle", "Uber" }) do
+			build.configTab.input.enemyIsBoss = boss
+			calculate()
+			assert.are.equal("OFF", build.configTab.input.headhunterBuffPreset)
+		end
+		for _, preset in ipairs({ "HIGH", "OFF" }) do
+			calculate(preset)
+			build.configTab.input.enemyIsBoss = "None"
+			loadBuildFromXML(build:SaveDB("code"), "HH selection")
+			assert.are.equal(preset, build.configTab.input.headhunterBuffPreset)
+		end
+	end)
+
+	it("requires the rare-stealing line, including on Foulborn and excluding Replica", function()
+		for _, c in ipairs({ { "Headhunter", stealMod, true }, { "Foulborn Headhunter", stealMod, true }, { "Foulborn Headhunter", "Culling Strike", false }, { "Replica Headhunter", "20% chance when you Kill a Magic Monster to gain its Modifiers for 20 seconds", false }, { "Headhunter", "", false } }) do
+			equip("Belt", c[1], "Leather Belt", c[2])
+			local _, db = calculate("FULL")
+			assert.are.equal(c[3], not not db:Flag(nil, "Condition:HeadhunterEquipped"))
+			assert.are.equal(c[3] and 80 or 0, db:Sum("BASE", nil, "LifeGainAsEnergyShield"))
+		end
+	end)
+
+	it("combines soul sources without stacking and respects modified maximums", function()
+		build.skillsTab:PasteSocketGroup("Freezing Pulse 20/0  1")
+		local baseSpeed = calculate().Speed
+		equip("Belt", "Headhunter", "Leather Belt", stealMod)
+		for _, roll in ipairs({ 0, 10, -10 }) do
+			equip("Gloves", "Soul Ascension", "Carnal Mitts", "Eat a Soul when you Hit a Rare or Unique Enemy, no more than once every 0.5 seconds\n" .. string.format("%+d", roll) .. " to maximum number of Eaten Souls")
+			-- Preset, manual souls, resulting souls, ordinary speed bonus.
+			for _, c in ipairs({ { "LOW", 0, 11, 17.5 }, { "MODERATE", 11, 22, 35 }, { "HIGH", 0, 33, 52.5 }, { "FULL", 0, 45 + roll, 70 }, { "MODERATE", 35, 35, 35 }, { "MODERATE", 100, 45 + roll, 35 }, { "OFF", 100, 45 + roll, 0 } }) do
+				local out = calculate(c[1], c[2])
+				assert.are.near(baseSpeed * round(1 + (5 * c[3] + c[4]) / 100, 2), out.Speed, 0.001)
+			end
+		end
+		build.itemsTab.slots.Gloves:SetSelItemId(0)
+		assert.are.near(baseSpeed * 2.45, calculate("MODERATE", 45).Speed, 0.001)
+	end)
+
 	describe("ConfigTab", function()
 		describe("NewConfigSet", function()
 			it("Creates a new config set with specified ID", function()
