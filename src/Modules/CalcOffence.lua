@@ -1814,7 +1814,8 @@ function calcs.offence(env, actor, activeSkill)
 			local moreType = 1
 			local moreCost = 1
 			local inc = 0
-			local costEfficiency = calcLib.mod(skillModList, skillCfg, val.type .. "CostEfficiency", "CostEfficiency")
+			-- Souls are not a cost in the general sense, so generic cost efficiency does not apply to them
+			local costEfficiency = val.unaffectedByGenericCostMults and calcLib.mod(skillModList, skillCfg, val.type .. "CostEfficiency") or calcLib.mod(skillModList, skillCfg, val.type .. "CostEfficiency", "CostEfficiency")
 			if not val.unaffectedByGenericCostMults then
 				output[costName] = val.finalBaseCost
 				moreType = skillModList:More(skillCfg, val.type.."Cost")
@@ -1853,7 +1854,7 @@ function calcs.offence(env, actor, activeSkill)
 				output[costName] = m_floor(val.baseCost + val.baseCostNoMult)
 				output[costName] = m_max(0, (1 + inc / 100) * output[costName])
 				output[costName] = m_max(0, moreType * output[costName])
-				-- Apply cost efficiency for unaffected costs too
+				-- Only the resource specific cost efficiency applies here
 				output[costName] = m_max(0, output[costName] / costEfficiency)
 				if val.upfront and not val.percent then
 					-- The game stores upfront resource costs as whole numbers after efficiency.
@@ -1866,7 +1867,7 @@ function calcs.offence(env, actor, activeSkill)
 				breakdown[costName] = {
 					s_format("%.2f"..(val.percent and "%%" or "").." ^8(base "..val.text.." cost)", val.baseCost)
 				}
-				if mult ~= 1 then
+				if mult ~= 1 and not val.unaffectedByGenericCostMults then
 					t_insert(breakdown[costName], s_format("x %.4f ^8(cost multiplier)", mult))
 				end
 				if val.baseCostNoMult ~= 0 then
