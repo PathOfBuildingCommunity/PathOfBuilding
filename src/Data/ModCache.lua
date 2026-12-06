@@ -17567,7 +17567,7 @@ c["Increases and Reductions to Physical Damage also apply to Effect of Auras fro
 c["Increases and Reductions to Projectile Speed also apply to Damage with Bows"]={{[1]={flags=0,keywordFlags=0,name="ProjectileSpeedAppliesToBowDamage",type="FLAG",value=true}},nil}
 c["Increases and Reductions to your Evasion Rating also apply to your Spell Damage"]={{[1]={flags=0,keywordFlags=0,name="EvasionAppliesToSpellDamage",type="FLAG",value=true}},nil}
 c["Increases and Reductions to your Evasion Rating also apply to your Spell Damage at 50% of their value"]={nil,"Increases and Reductions to your Evasion Rating also apply to your Spell Damage at 50% of their value "}
-c["Increases and reductions to Maximum Life also apply to Maximum Rage at 20% Value"]={nil,"Increases and reductions to Maximum Life also apply to Maximum Rage at 20% Value "}
+c["Increases and reductions to Maximum Life also apply to Maximum Rage at 20% Value"]={{[1]={flags=0,keywordFlags=0,name="LifeAppliesToMaximumRage",type="FLAG",value=true},[2]={flags=0,keywordFlags=0,name="ImprovedLifeAppliesToMaximumRage",type="MAX",value=20}},nil}
 c["Increases and reductions to Maximum Mana also apply to Shock Effect at 30% of their value"]={{[1]={flags=0,keywordFlags=0,name="ManaAppliesToShockEffect",type="FLAG",value=true},[2]={flags=0,keywordFlags=0,name="ImprovedManaAppliesToShockEffect",type="MAX",value=30}},nil}
 c["Increases to Cast Speed from Arcane Surge also applies to Movement Speed"]={{[1]={flags=0,keywordFlags=0,name="ArcaneSurgeCastSpeedToMovementSpeed",type="FLAG",value=true}},nil}
 c["Infernal Cry has 16% increased Area of Effect"]={{[1]={[1]={includeTransfigured=true,skillName="Infernal Cry",type="SkillName"},flags=0,keywordFlags=0,name="AreaOfEffect",type="INC",value=16}},nil}
