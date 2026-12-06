@@ -1837,7 +1837,7 @@ describe("TestDefence", function()
 		assert.are.equals(0, floor(poolsRemaining.OverkillDamage))
 	end)
 
-	it("applies permanent Avatar of Fire to conditional modifiers (issue #3062)", function()
+	it("applies permanent Avatar of Fire to Vulconus from the passive tree or an item", function()
 		build.itemsTab:CreateDisplayItemFromRaw([[
 		Vulconus
 		Demon Dagger
@@ -1852,8 +1852,17 @@ describe("TestDefence", function()
 		50% of Physical Damage Converted to Fire while you have Avatar of Fire
 		+2000 Armour while you do not have Avatar of Fire]])
 		build.itemsTab:AddDisplayItem()
+		build.skillsTab:PasteSocketGroup("Blade Vortex 20/0  1")
+		local avatarOfFire = build.spec.nodes[build.spec.tree.keystoneMap["Avatar of Fire"].id]
+		build.spec:AllocNode(avatarOfFire)
+		build.buildFlag = true
 		runCallback("OnFrame")
+		assert.are.equals(1, build.calcsTab.mainEnv.player.mainSkill.conversionTable.Physical.conversion.Fire)
 
+		build.spec:DeallocNode(avatarOfFire)
+		build.buildFlag = true
+		runCallback("OnFrame")
+		assert.are.equals(0, build.calcsTab.mainEnv.player.mainSkill.conversionTable.Physical.conversion.Fire)
 		local armourWithoutAvatarOfFire = build.calcsTab.mainOutput.Armour
 		build.itemsTab:CreateDisplayItemFromRaw("New Item\nAmber Amulet\nAvatar of Fire")
 		build.itemsTab:AddDisplayItem()
