@@ -1097,10 +1097,12 @@ function PassiveSpecClass:NodesInIntuitiveLeapLikeRadius(node)
 		end
 
 		if item.jewelData and item.jewelData.impossibleEscapeKeystone then
-			for keyName, keyNode in pairs(item.jewelData.impossibleEscapeKeystones) do
-				if self.tree.keystoneMap[keyName] and self.tree.keystoneMap[keyName].nodesInRadius then
-					local nodesInRadius = self.tree.keystoneMap[keyName].nodesInRadius[radiusIndex]
-					for affectedNodeId in pairs(nodesInRadius or { }) do
+			for keyName in pairs(item.jewelData.impossibleEscapeKeystones) do
+				local keyNode = self.tree.keystoneMap[keyName]
+				-- A custom jewel can lack a radius, and a keystone missing from the tree has no radius data
+				local inRadius = keyNode and keyNode.nodesInRadius and keyNode.nodesInRadius[radiusIndex]
+				if inRadius then
+					for affectedNodeId in pairs(inRadius) do
 						if self.nodes[affectedNodeId].alloc then
 							t_insert(result, self.nodes[affectedNodeId])
 						end
