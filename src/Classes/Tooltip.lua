@@ -6,6 +6,7 @@
 local ipairs = ipairs
 local t_insert = table.insert
 local m_max = math.max
+local m_min = math.min
 local m_floor = math.floor
 local s_gmatch = string.gmatch
 
@@ -122,6 +123,7 @@ function TooltipClass:Clear(clearUpdateParams)
 	self.recipe = nil
 	self.center = false
 	self.maxWidth = nil
+	self.comparisonTooltip = nil
 	---@type string|[number, number, number]
 	self.color = { 0.5, 0.3, 0 }
 	t_insert(self.blocks, { height = 0 })
@@ -411,13 +413,13 @@ function TooltipClass:CalculateColumns(ttY, ttX, ttH, ttW, viewPort)
 
 	return columns, maxColumnHeight, drawStack, extraColumnWidth
 end
---- Draws tooltip to screen
+--- Calculates the resolved body layout consumed by DrawLayout.
 ---@param x number x-coordinate to draw the tooltip at
 ---@param y number y-coordinate to draw the tooltip at
 ---@param w number|nil optional width of the UI element being hovered over. Tooltip will position itself outside this box (if possible)
 ---@param h number|nil optional height of the UI element being hovered over. Needs to be provided alongside `w`
 ---@param viewPort table A table `{x, y, width, height}` contains active screen boundaries
-function TooltipClass:Draw(x, y, w, h, viewPort)
+function TooltipClass:CalculateLayout(x, y, w, h, viewPort)
 	if #self.lines == 0 then
 		return
 	end
@@ -472,6 +474,31 @@ function TooltipClass:Draw(x, y, w, h, viewPort)
 			else
 				-- Image, Separators, etc. have 5 entries and `x` at `[1]`
 				line[1] = line[1] + offsetX
+			end
+		end
+	end
+
+	return {
+		x = ttX, y = ttY, width = totalDrawWidth, height = maxColumnHeight,
+		columnWidth = ttW, staticHeight = ttH, columns = columns,
+		extraColumnWidth = extraColumnWidth, drawStack = drawStack,
+	}
+end
+
+function TooltipClass:DrawLayout(layout, x, y)
+	local ttX, ttY = x or layout.x, y or layout.y
+	local ttW = layout.columnWidth
+	local totalDrawWidth, maxColumnHeight = layout.width, layout.height
+	local columns, extraColumnWidth, drawStack = layout.columns, layout.extraColumnWidth, layout.drawStack
+	local offsetX, offsetY = ttX - layout.x, ttY - layout.y
+	if offsetX ~= 0 or offsetY ~= 0 then
+		for _, line in ipairs(drawStack) do
+			local index = #line < 6 and 2 or 1
+			line[index], line[index + 1] = line[index] + offsetX, line[index + 1] + offsetY
+		end
+		for _, line in ipairs(self.lines) do
+			if line.bounds then
+				line.bounds.x, line.bounds.y = line.bounds.x + offsetX, line.bounds.y + offsetY
 			end
 		end
 	end
@@ -658,6 +685,65 @@ function TooltipClass:Draw(x, y, w, h, viewPort)
 	DrawImage(nil, ttX, ttY, totalDrawWidth, BORDER_WIDTH) -- top
 	DrawImage(nil, ttX, ttY + maxColumnHeight - BORDER_WIDTH, totalDrawWidth, BORDER_WIDTH) -- bottom
 	SetDrawColor(1, 1, 1) -- Reset draw color to white as it messes with Spectre Library
+end
+
+-- Comparisons use a fixed right-hand strip of content children. Measure the
+-- same bodies that will be painted, including every nonempty descendant.
+local function calculateTooltipTree(tooltip, viewPort)
+	local layout = tooltip:CalculateLayout(0, 0, nil, nil, viewPort)
+	local tree = { tooltip = tooltip, layout = layout, width = layout.width, height = layout.height, children = { } }
+	local childWidth, childHeight = 0, 0
+	for _, child in ipairs(tooltip.childTooltips or { }) do
+		if #child.lines > 0 then
+			local childTree = calculateTooltipTree(child, viewPort)
+			if #tree.children > 0 then childHeight = childHeight + 6 end
+			childTree.offsetY = childHeight
+			t_insert(tree.children, childTree)
+			childWidth = m_max(childWidth, childTree.width)
+			childHeight = childHeight + childTree.height
+		end
+	end
+	if #tree.children > 0 then tree.width = tree.width + 4 + childWidth end
+	tree.height = m_max(tree.height, childHeight)
+	return tree
+end
+
+local function drawTooltipTree(tree, x, y)
+	tree.tooltip:DrawLayout(tree.layout, x, y)
+	for _, child in ipairs(tree.children) do
+		drawTooltipTree(child, x + tree.layout.width + 4, y + child.offsetY)
+	end
+end
+
+function TooltipClass:Draw(x, y, w, h, viewPort)
+	if #self.lines == 0 then return end
+	if self.comparisonTooltip then
+		-- The comparison is a separate root, never also a content child. Always
+		-- decide from the complete pair so fallback cannot change the next fit.
+		local tree = calculateTooltipTree(self, viewPort)
+		local comparison = calculateTooltipTree(self.comparisonTooltip, viewPort)
+		local pairWidth = tree.width + 4 + comparison.width
+		local pairHeight = m_max(tree.height, comparison.height)
+		local preferredX = w and h and x + w + 5 or x
+		if pairWidth <= viewPort.width and pairHeight <= viewPort.height then
+			local drawX = m_max(viewPort.x, m_min(preferredX, viewPort.x + viewPort.width - pairWidth))
+			local drawY = m_max(viewPort.y, m_min(y, viewPort.y + viewPort.height - pairHeight))
+			drawTooltipTree(tree, drawX, drawY)
+			drawTooltipTree(comparison, drawX + tree.width + 4, drawY)
+		elseif comparison.width <= viewPort.width and comparison.height <= viewPort.height then
+			local drawX = m_max(viewPort.x, m_min(preferredX, viewPort.x + viewPort.width - comparison.width))
+			local drawY = m_max(viewPort.y, m_min(y, viewPort.y + viewPort.height - comparison.height))
+			drawTooltipTree(comparison, drawX, drawY)
+		else
+			-- A single oversized tree keeps the existing rendering fallback.
+			self.comparisonTooltip:Draw(x, y, w, h, viewPort)
+		end
+		return tree.layout.columnWidth, tree.layout.staticHeight
+	end
+
+	local layout = self:CalculateLayout(x, y, w, h, viewPort)
+	self:DrawLayout(layout)
+	local ttX, ttY, ttW, ttH = layout.x, layout.y, layout.columnWidth, layout.staticHeight
 
 	-- draw child tooltips for item skills. these are placed directly to the right of the main
 	-- tooltip, growing downwards, unless they would go outside the viewport, in which case they

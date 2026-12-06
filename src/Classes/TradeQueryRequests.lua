@@ -359,14 +359,118 @@ function TradeQueryRequestsClass:FetchResultBlock(url, callback)
 					end
 				end
 
-				local function processLine(modLine)
+				local groupsByDomain = { }
+				for _, domain in ipairs({ "explicit", "crafted", "fractured" }) do
+					local groupsByHash = { }
+					for _, entry in ipairs(item.extended and item.extended.hashes and item.extended.hashes[domain] or { }) do
+						if type(entry) == "table" and type(entry[1]) == "string" and type(entry[2]) == "table" then
+							if groupsByHash[entry[1]] ~= nil then
+								groupsByHash[entry[1]] = false
+							else
+								groupsByHash[entry[1]] = entry[2]
+							end
+						end
+					end
+					groupsByDomain[domain] = groupsByHash
+				end
+
+				local function getCraftedAffixSide(modLine, mod)
+					if type(mod.name) ~= "string" or type(modLine.description) ~= "string" then
+						return
+					end
+					local affixSide
+					for line in escapeGGGString(modLine.description):gmatch("[^\r\n]+") do
+						-- Trade resolves values; canonical craft lines can contain numeric ranges.
+						local template = tradeHelpers.modLineTemplate(line):gsub("%(#+%)", "#")
+						local lineSide
+						for _, craft in ipairs(data.masterMods) do
+							if craft.affix == mod.name then
+								for _, craftLine in ipairs(craft) do
+									if tradeHelpers.modLineTemplate(craftLine):gsub("%(#+%)", "#") == template then
+										local side = craft.type == "Prefix" and "P" or craft.type == "Suffix" and "S"
+										if not side or lineSide and lineSide ~= side then
+											return
+										end
+										lineSide = side
+									end
+								end
+							end
+						end
+						if not lineSide or affixSide and affixSide ~= lineSide then
+							return
+						end
+						affixSide = lineSide
+					end
+					return affixSide
+				end
+
+				local function getTradeAffixMetadata(modLine)
+					-- Natural tiers encode P/S; R-tier crafts need the canonical craft data.
+					-- Extended hash indices identify the source affix across multi-line stats.
+					local affixSide
+					local mods = type(modLine.mods) == "table" and modLine.mods or { }
+					for _, mod in ipairs(mods) do
+						local side = type(mod.tier) == "string" and mod.tier:sub(1, 1)
+						if modLine.domain == "crafted" and type(mod.tier) == "string" and mod.tier:match("^R%d+$") then
+							side = getCraftedAffixSide(modLine, mod)
+						end
+						if side ~= "P" and side ~= "S" then
+							return
+						elseif affixSide and affixSide ~= side then
+							return
+						end
+						affixSide = side
+					end
+					local domain = modLine.domain
+					local uniqueMod = #mods == 1 and mods[1] or nil
+					local magnitude = uniqueMod and uniqueMod.magnitudes and uniqueMod.magnitudes[1]
+					local rawHash = modLine.hash or uniqueMod and uniqueMod.hash or magnitude and magnitude.hash
+					local hash = type(rawHash) == "string" and rawHash:gsub("^stat%.", "")
+					local groupIndices = groupsByDomain[domain] and groupsByDomain[domain][hash]
+					if not affixSide or type(groupIndices) ~= "table" or #groupIndices == 0 then
+						return
+					end
+					local affixIds = { }
+					local seenIndices = { }
+					for _, index in ipairs(groupIndices) do
+						if type(index) ~= "number" or index < 0 or index % 1 ~= 0 or seenIndices[index] then
+							return
+						end
+						seenIndices[index] = true
+						t_insert(affixIds, domain .. ":" .. index)
+					end
+					table.sort(affixIds)
+					return affixSide == "P" and "prefix" or "suffix", "trade:" .. table.concat(affixIds, "|")
+				end
+
+				local function processLine(modLine, includeAffixMetadata)
 					local s = ""
+					-- Trade API descriptions already contain their live resolved values. A later
+					-- bench-craft preview makes the reconstructed item an advanced copy; retain
+					-- these fetched values instead of applying local magnitude modifiers again.
+					if includeAffixMetadata and not (modLine.flags and modLine.flags.unscalable) then
+						s = s .. "{unscalable}"
+					end
 					for flagName, flag in pairs(modLine.flags or {}) do
 						if flag then
 							s = s .. string.format("{%s}", flagName)
 						end
 					end
-					return s .. escapeGGGString(modLine.description)
+					if modLine.domain == "crafted" and not (modLine.flags and modLine.flags.crafted) then
+						s = s .. "{crafted}"
+					end
+					if includeAffixMetadata then
+						local affixSide, affixGroup = getTradeAffixMetadata(modLine)
+						if affixSide then
+							s = s .. string.format("{%s}{modGroup:%s}", affixSide, affixGroup)
+						end
+					end
+					local description = escapeGGGString(modLine.description)
+					if includeAffixMetadata then
+						-- Every physical line of a hybrid keeps the same flags and source affix.
+						description = description:gsub("\r\n", "\n"):gsub("\n", "\n" .. s)
+					end
+					return s .. description
 				end
 				t_insert(rawLines, "Implicits: " .. (#item.enchantMods + #item.scourgeMods + #item.implicitMods))
 				for _, modLine in ipairs(item.enchantMods) do
@@ -379,7 +483,7 @@ function TradeQueryRequestsClass:FetchResultBlock(url, callback)
 					t_insert(rawLines, processLine(modLine))
 				end
 				for _, modLine in ipairs(item.explicitMods) do
-					t_insert(rawLines, processLine(modLine))
+					t_insert(rawLines, processLine(modLine, true))
 				end
 				for _, influenceInfo in ipairs(itemLib.influenceInfo.all) do
 					local apiKey = tradeInfluenceApiKeys[influenceInfo.key]
