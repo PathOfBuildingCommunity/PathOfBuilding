@@ -1,11 +1,11 @@
 <?xml version='1.0' encoding='UTF-8'?>
 <PoBVersion>
-	<Version number="2.69.0" />
+	<Version number="2.69.1" />
 	<Source part="default" url="https://raw.githubusercontent.com/PathOfBuildingCommunity/PathOfBuilding/{branch}/" />
 	<Source part="runtime" platform="win32" url="https://raw.githubusercontent.com/PathOfBuildingCommunity/PathOfBuilding/{branch}/runtime/" />
 	<Source part="program" url="https://raw.githubusercontent.com/PathOfBuildingCommunity/PathOfBuilding/{branch}/src/" />
 	<Source part="tree" url="https://raw.githubusercontent.com/PathOfBuildingCommunity/PathOfBuilding/{branch}/src/" />
-	<File name="changelog.txt" part="default" sha1="be166143d933258e40f359acef8d63cef6a6258c" />
+	<File name="changelog.txt" part="default" sha1="2acfa3ec1dc53fa84425b8ab0e743f4ff118ece4" />
 	<File name="help.txt" part="default" sha1="e486cb63a78f5ca355430b67fa23e02fd30f5771" />
 	<File name="LICENSE.md" part="default" sha1="c77635aa1ba0a2ffe8eb72f93b3376e3a3d2041a" />
 	<File name="Assets/ascendancypassiveheaderleft.png" part="program" sha1="6a65683dcc3b14382dc083198fe9361454e91b15" />
@@ -178,7 +178,7 @@
 	<File name="Classes/NotesTab.lua" part="program" sha1="d62f9ee51c906fcc06cdb08f80bb8f3224c9cce4" />
 	<File name="Classes/PartyTab.lua" part="program" sha1="7cb4377e06b52737cfd5d1757b0b7ef190bb45f1" />
 	<File name="Classes/PassiveMasteryControl.lua" part="program" sha1="5459a7be287c86050fb5176c3cad996e8434447b" />
-	<File name="Classes/PassiveSpec.lua" part="program" sha1="e8eb961ac7d902fcb18c6c53fff72cd21bba81fc" />
+	<File name="Classes/PassiveSpec.lua" part="program" sha1="bd8f313ac977fee20ff9499b261eba148aa0934e" />
 	<File name="Classes/PassiveSpecListControl.lua" part="program" sha1="5ea844423c9d87a5ce9174e02816335b682fbe52" />
 	<File name="Classes/PassiveTree.lua" part="program" sha1="71bc9a089a989f89838ed1508f1b80328b5cabd7" />
 	<File name="Classes/PassiveTreeView.lua" part="program" sha1="35fa1fa8a871311ca301f0d89458702045c046a8" />
@@ -407,12 +407,12 @@
 	<File name="Modules/BuildSiteTools.lua" part="program" sha1="1338f63cefd36a330f49b1725f771156d4ba1c93" />
 	<File name="Modules/CalcActiveSkill.lua" part="program" sha1="90154b50b9192e7ae8433cf04655902725686a1f" />
 	<File name="Modules/CalcBase.lua" part="program" sha1="d4b5f492c68c8600aedfdcb5efdc44e6ac885c6e" />
-	<File name="Modules/CalcBreakdown.lua" part="program" sha1="ac9a792c343623799b7005cb4142b76adce2a27f" />
+	<File name="Modules/CalcBreakdown.lua" part="program" sha1="dad35d66acd78ea82a76b13661cef9a46515e133" />
 	<File name="Modules/CalcDefence.lua" part="program" sha1="89b48b91a1ba56671363a96b8738c6fe04e7e7af" />
 	<File name="Modules/CalcFormat.lua" part="program" sha1="eacfddab6dc96067db1822b48d906d20d25708dc" />
 	<File name="Modules/CalcMirages.lua" part="program" sha1="779ea9b6d2905c5a08fb6fc781ce4631e8247a70" />
-	<File name="Modules/CalcOffence.lua" part="program" sha1="30b6017a3a3d71f88dfdea154f33a652756d3d8f" />
-	<File name="Modules/CalcPerform.lua" part="program" sha1="94b4ecfb01916a26e24f25cfff4b498b5eadfd72" />
+	<File name="Modules/CalcOffence.lua" part="program" sha1="76a447db5bea403f313a4e30444658f08028c4fe" />
+	<File name="Modules/CalcPerform.lua" part="program" sha1="94d4cb7c7aa3f11df44135bea8fbffa026a48958" />
 	<File name="Modules/Calcs.lua" part="program" sha1="827dcf77d65ce8ce5ecc58d712b9b9824ec9b810" />
 	<File name="Modules/CalcSections.lua" part="program" sha1="a79cf6607d6eec5c7c99259debc6ea258797d12f" />
 	<File name="Modules/CalcSetup.lua" part="program" sha1="21eebf4c412b0707ceaa84de4f28d39ff7086a8b" />
