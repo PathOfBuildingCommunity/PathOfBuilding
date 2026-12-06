@@ -77,6 +77,12 @@ function launch:OnInit()
 		installedFile:close()
 	end
 	RenderInit("DPI_AWARE")
+	if self.devMode and jit.os == "Windows" then
+		local ok, err = pcall(function() require("Modules.DevWindowIcon")() end)
+		if not ok then
+			ConPrintf("Dev icon: %s", tostring(err))
+		end
+	end
 	ConPrintf("Loading main script...")
 	local errMsg
 	errMsg, self.main = PLoadModule("Modules/Main")
