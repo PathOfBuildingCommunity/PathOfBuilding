@@ -15,6 +15,25 @@ local varList = require("Modules.ConfigOptions")
 local configVisibility = require("Modules.ConfigVisibility")
 local configModBrowser = require("Modules.ConfigModBrowser")
 
+-- Parses one line of Custom Modifiers. A line starting with the {negate} line flag is parsed as the modifier
+-- line that follows, with every numeric value negated, so that "{negate}Damage Penetrates 10% Lightning Resistance"
+-- subtracts that modifier. Lines whose modifiers have non-numeric values (flags, lists) cannot be negated
+-- and are reported as unsupported.
+local function parseCustomModLine(line)
+	local strippedLine = StripEscapes(line):match("^%s*(.-)%s*$")
+	local negated = strippedLine:match("^{negate}%s*(.-)$")
+	local mods, extra = modLib.parseMod(negated or strippedLine)
+	if negated and mods and not extra then
+		for _, mod in ipairs(mods) do
+			if type(mod.value) ~= "number" then
+				return nil, strippedLine, strippedLine
+			end
+			mod.value = -mod.value
+		end
+	end
+	return mods, extra, strippedLine
+end
+
 ---@class CustomModBlockControl: ControlHost, Control
 local CustomModBlockClass = newClass("CustomModBlockControl", "ControlHost", "Control")
 
@@ -88,8 +107,7 @@ function CustomModBlockClass:CustomModBlockControl(anchor, rect, configTab, bloc
 	self.controls.textEdit.inactiveText = function(val)
 		local inactiveText = ""
 		for line in val:gmatch("([^\n]*)\n?") do
-			local strippedLine = StripEscapes(line):match("^%s*(.-)%s*$")
-			local mods, extra = modLib.parseMod(strippedLine)
+			local mods, extra, strippedLine = parseCustomModLine(line)
 			inactiveText = inactiveText .. ((mods and not extra) and colorCodes.MAGIC or colorCodes.UNSUPPORTED) .. (IsKeyDown("ALT") and strippedLine or line) .. "\n"
 		end
 		return inactiveText
@@ -1169,8 +1187,7 @@ function ConfigTabClass:BuildModList()
 			if block.enabled ~= false and block.text and #block.text > 0 then
 				hasBlockText = true
 				for line in block.text:gmatch("([^\n]*)\n?") do
-					local strippedLine = StripEscapes(line):match("^%s*(.-)%s*$")
-					local mods, extra = modLib.parseMod(strippedLine)
+					local mods, extra = parseCustomModLine(line)
 					if mods and not extra then
 						local source = "Custom:" .. (block.title or "Default")
 						for i = 1, #mods do
@@ -1188,8 +1205,7 @@ function ConfigTabClass:BuildModList()
 	-- Fallback for tests/headless
 	if not hasBlockText and input.customMods and #input.customMods > 0 then
 		for line in input.customMods:gmatch("([^\n]*)\n?") do
-			local strippedLine = StripEscapes(line):match("^%s*(.-)%s*$")
-			local mods, extra = modLib.parseMod(strippedLine)
+			local mods, extra = parseCustomModLine(line)
 			if mods and not extra then
 				local source = "Custom"
 				for i = 1, #mods do
