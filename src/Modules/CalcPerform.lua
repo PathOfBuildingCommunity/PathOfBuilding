@@ -1306,7 +1306,7 @@ end
 -- 8. Processes buffs and debuffs
 -- 9. Processes charges and misc buffs (doActorCharges, doActorMisc)
 -- 10. Calculates defence and offence stats (calcs.defence, calcs.offence)
-function calcs.perform(env, skipEHP, stopAfterPlayerLife)
+function calcs.perform(env, skipEHP, stopAfterPlayerStat)
 	local modDB = env.modDB
 	local enemyDB = env.enemyDB
 
@@ -2024,7 +2024,7 @@ function calcs.perform(env, skipEHP, stopAfterPlayerLife)
 	-- path reach its late pass before stopping. This flag is only set for the
 	-- top-level player-Life report candidate; incomplete output must not be
 	-- published through cacheData below.
-	if stopAfterPlayerLife and not modDB:Flag(nil, "ManaIncreasedByOvercappedLightningRes") then
+	if stopAfterPlayerStat == "Life" and not modDB:Flag(nil, "ManaIncreasedByOvercappedLightningRes") then
 		return
 	end
 	if env.minion then
@@ -3518,7 +3518,7 @@ function calcs.perform(env, skipEHP, stopAfterPlayerLife)
 		doActorLifeMana(env.player)
 		doActorLifeManaReservation(env.player, true)
 	end
-	if stopAfterPlayerLife then
+	if stopAfterPlayerStat == "Life" then
 		return
 	end
 
@@ -3919,6 +3919,9 @@ function calcs.perform(env, skipEHP, stopAfterPlayerLife)
 	calcs.defence(env, env.player)
 	if not skipEHP then
 		calcs.buildDefenceEstimations(env, env.player)
+		if stopAfterPlayerStat == "TotalEHP" then
+			return
+		end
 	end
 
 	calcs.triggers(env, env.player)

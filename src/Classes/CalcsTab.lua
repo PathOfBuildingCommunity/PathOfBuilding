@@ -546,13 +546,13 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration)
 	end
 	local useFullDPS = self.powerStat and self.powerStat.requiresFullDPS or false
 	local useSingleStat = self.powerStat and self.powerStat.stat and not self.powerStat.ignoreForNodes
+	local stat = useSingleStat and self.powerStat.stat
 	local calcOptions = {
 		skipEHP = not (self.powerStat and self.powerStat.requiresEHP),
 		skipFullDPS = not useFullDPS,
-		stopAfterPlayerLife = self.powerStat and self.powerStat.stat == "Life" or nil,
+		stopAfterPlayerStat = (stat == "Life" or stat == "TotalEHP") and stat or nil,
 	}
 	local calcFunc, calcBase = self:GetMiscCalculator()
-	local stat = useSingleStat and self.powerStat.stat
 	local metrics
 	if (stat == "TotalDPS" or stat == "Life") and calcOptions.skipEHP and not useFullDPS then
 		metrics = self.powerMetricCache
