@@ -67,6 +67,42 @@ local function mergeBuff(src, destTable, destKey)
 	end
 end
 
+-- Cinderswallow Urn and magic utility flasks share these benchcraft suffixes.
+-- Only the strongest effect of a shared flask suffix applies.
+-- https://poedb.tw/us/Cinderswallow_Urn
+-- https://poedb.tw/us/Utility_Flasks
+-- https://poedb.tw/us/Flasks#CommunityWiki
+local cinderswallowBenchcraftMods = {
+	LifeRegenPercent = true,
+	AvoidStun = true,
+	LootRarity = true,
+	DamageTakenWhenHitLifeLeech = true,
+}
+
+local function groupFlaskMods(item, modList, isUtilityFlask)
+	local key = item.title
+	if item.rarity ~= "UNIQUE" and item.rarity ~= "RELIC" then
+		key = ""
+		for _, mod in ipairs(modList) do
+			key = key .. modLib.formatModParams(mod) .. "&"
+		end
+	end
+	if not isUtilityFlask or (item.rarity ~= "MAGIC" and item.title ~= "Cinderswallow Urn") then
+		return { [key] = modList }
+	end
+
+	local groups = { [key] = {} }
+	for _, mod in ipairs(modList) do
+		local modKey = key
+		if cinderswallowBenchcraftMods[mod.name] then
+			modKey = "Flask Suffix:" .. modLib.formatModParams(mod)
+			groups[modKey] = groups[modKey] or {}
+		end
+		t_insert(groups[modKey], mod)
+	end
+	return groups
+end
+
 function doActorLifeMana(actor)
 	local modDB = actor.modDB
 	---@class Output
@@ -1788,19 +1824,13 @@ function calcs.perform(env, skipEHP)
 				end
 			end
 
-			if modList[1] then
-				local srcList = new("ModList"):ModList()
-				srcList:ScaleAddList(modList, effectMod)
-				local key
-				if item.rarity == "UNIQUE" or item.rarity == "RELIC" then
-					key = item.title
-				else
-					key = ""
-					for _, mod in ipairs(modList) do
-						key = key .. modLib.formatModParams(mod) .. "&"
-					end
-				end
+			if not modList[1] then
+				return
+			end
+			for key, group in pairs(groupFlaskMods(item, modList, isUtilityFlask)) do
 				if not onlyRecovery then
+					local srcList = new("ModList"):ModList()
+					srcList:ScaleAddList(group, effectMod)
 					mergeBuff(srcList, flaskBuffs, key)
 					mergeBuff(srcList, flaskBuffsPerBase[item.baseName], key)
 					if not isUtilityFlask then
@@ -1808,8 +1838,8 @@ function calcs.perform(env, skipEHP)
 					end
 				end
 				if (not onlyRecovery or checkNonRecoveryFlasksForMinions) and (flasksApplyToMinion or quickSilverAppliesToAllies or (nonUniqueFlasksApplyToMinion and item.rarity ~= "UNIQUE" and item.rarity ~= "RELIC")) then
-					srcList = new("ModList"):ModList()
-					srcList:ScaleAddList(modList, effectModNonPlayer)
+					local srcList = new("ModList"):ModList()
+					srcList:ScaleAddList(group, effectModNonPlayer)
 					mergeBuff(srcList, flaskBuffsNonPlayer, key)
 					mergeBuff(srcList, flaskBuffsPerBaseNonPlayer[item.baseName], key)
 				end
