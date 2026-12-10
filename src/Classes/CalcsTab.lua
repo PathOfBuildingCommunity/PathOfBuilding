@@ -11,7 +11,8 @@ local m_floor = math.floor
 
 local POWER_METRIC_CACHE_MAX_ENTRIES = 10000
 local POWER_INPUT_GRACE_MS = 200
-local FULL_POWER_REPORT_GC_PAUSE = 240
+local FULL_POWER_REPORT_GC_PAUSE = 280
+local powerReportCollectorPrimed = setmetatable({ }, { __mode = "k" })
 local hitDPS = { stat = "TotalDPS" }
 
 local buffModeDropList = {
@@ -507,9 +508,12 @@ function CalcsTabClass:BuildPower(inputActive)
 		local generation = self.powerBuilderGeneration
 		local previousGCPause
 		if self.powerStat and self.powerStat.requiresFullDPS and not self.nodePowerMaxDepth then
-			-- Start collecting temporary candidate data before the normal fourfold heap growth.
+			-- Prime the first collection before the heap reaches the ordinary threshold.
+			-- Later collections use the report pause while the calculator is running.
 			previousGCPause = collectgarbage("setpause", FULL_POWER_REPORT_GC_PAUSE)
-			collectgarbage("step", 0)
+			if not powerReportCollectorPrimed[self.powerBuilder] and collectgarbage("step", 0) then
+				powerReportCollectorPrimed[self.powerBuilder] = true
+			end
 		end
 		local res, errMsg = coroutine.resume(self.powerBuilder, self)
 		if previousGCPause then
