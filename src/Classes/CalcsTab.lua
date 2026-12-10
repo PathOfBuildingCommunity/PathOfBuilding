@@ -688,6 +688,16 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration)
 	local start = GetTime()
 	local nodeIndex = 0
 	local total = 0
+	local function yieldForPowerBudget()
+		if coroutine.running() and GetTime() - start >
+			((self.build.treeTab and self.build.treeTab.viewer and self.build.treeTab.viewer.dragging) and 8 or 100) then
+			if self.build.powerBuilderProgressCallback then
+				self.build.powerBuilderProgressCallback(m_floor(nodeIndex/total*100))
+			end
+			coroutine.yield()
+			start = GetTime()
+		end
+	end
 
 	for nodeId, node in pairs(self.build.spec.nodes) do
 		if reportCancelled() then
@@ -788,13 +798,7 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration)
 				end
 			end
 			nodeIndex = nodeIndex + 1
-			if coroutine.running() and GetTime() - start > 100 then
-				if self.build.powerBuilderProgressCallback then
-					self.build.powerBuilderProgressCallback(m_floor(nodeIndex/total*100))
-				end
-				coroutine.yield()
-				start = GetTime()
-			end
+			yieldForPowerBudget()
 		end
 	end
 
@@ -837,13 +841,7 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration)
 						end
 					end
 					nodeIndex = nodeIndex + 1
-					if coroutine.running() and GetTime() - start > 100 then
-						if self.build.powerBuilderProgressCallback then
-							self.build.powerBuilderProgressCallback(m_floor(nodeIndex/total*100))
-						end
-						coroutine.yield()
-						start = GetTime()
-					end
+					yieldForPowerBudget()
 				end
 			end
 		end
@@ -866,13 +864,7 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration)
 			end
 			node.power.singleStat = cache[key]
 			nodeIndex = nodeIndex + 1
-			if coroutine.running() and GetTime() - start > 100 then
-				if self.build.powerBuilderProgressCallback then
-					self.build.powerBuilderProgressCallback(m_floor(nodeIndex/total*100))
-				end
-				coroutine.yield()
-				start = GetTime()
-			end
+			yieldForPowerBudget()
 		end
 	end
 	self.powerMax = newPowerMax
