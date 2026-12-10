@@ -1053,4 +1053,33 @@ describe("TestSkills", function()
 		local gemReq = build.skillsTab.socketGroupList[1].gemList[1].reqInt
 		assert.are.equals(gemReq * 2, build.calcsTab.mainOutput.ReqInt)
 	end)
+
+	it("keeps requirement source names and displays their warnings", function()
+		build.skillsTab:PasteSocketGroup("Fireball 20/0  1")
+		runCallback("OnFrame")
+		assert.are.equal("Fireball", build.calcsTab.mainOutput.ReqIntItem)
+		assert.is_truthy(isValueInTable(build.controls.warnings.lines, "You do not meet the Intelligence requirement of Fireball"))
+
+		-- https://poedb.tw/us/Crystallised_Omniscience
+		build.itemsTab:CreateDisplayItemFromRaw([[Rarity: UNIQUE
+Crystallised Omniscience
+Onyx Amulet
+Implicits: 0
+Modifiers to Attributes instead apply to Omniscience
+Attribute Requirements can be satisfied by 25% of Omniscience]])
+		build.itemsTab:AddDisplayItem()
+		runCallback("OnFrame")
+		assert.are.equal("Fireball", build.calcsTab.mainOutput.ReqOmniItem)
+		assert.is_truthy(isValueInTable(build.controls.warnings.lines, "You do not meet the Omniscience requirement of Fireball"))
+
+		build.itemsTab:CreateDisplayItemFromRaw([[Rarity: RARE
+Requirement Test
+Vaal Regalia
+Implicits: 0]])
+		build.itemsTab:AddDisplayItem()
+		runCallback("OnFrame")
+		local itemName = "Requirement Test, Vaal Regalia"
+		assert.are.equal(itemName, build.calcsTab.mainOutput.ReqOmniItem)
+		assert.is_truthy(isValueInTable(build.controls.warnings.lines, "You do not meet the Omniscience requirement of " .. itemName))
+	end)
 end)
