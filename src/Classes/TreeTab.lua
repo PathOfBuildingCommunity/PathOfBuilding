@@ -313,8 +313,8 @@ function TreeTabClass:TreeTab(build)
 	-- Completion callback from the CalcsTab power builder coroutine
 	self.build.powerBuilderCallback = function()
 		local powerStat = self.build.calcsTab.powerStat or data.powerStatList[1]
-		local report = self:BuildPowerReportList(powerStat)
-		self.controls.powerReportList:SetReport(powerStat, report)
+		local report, formatPower = self:BuildPowerReportList(powerStat)
+		self.controls.powerReportList:SetReport(powerStat, report, formatPower)
 
 		if self.powerBuilderToastId then
 			ToastNotification:ClearDismissed(self.powerBuilderToastId)
@@ -1101,8 +1101,9 @@ function TreeTabClass:BuildPowerReportList(currentStat)
 		}
 	end
 	local powerMultiplier = (displayStat.pc or displayStat.mod) and 100 or 1
+	local powerFormat = "%" .. displayStat.fmt
 	local function formatPower(power)
-		local powerStr = formatNumSep(s_format("%"..displayStat.fmt, power))
+		local powerStr = formatNumSep(s_format(powerFormat, power))
 		if (power > 0 and not displayStat.lowerIsBetter) or (power < 0 and displayStat.lowerIsBetter) then
 			return colorCodes.POSITIVE .. powerStr
 		elseif (power < 0 and not displayStat.lowerIsBetter) or (power > 0 and displayStat.lowerIsBetter) then
@@ -1120,9 +1121,8 @@ function TreeTabClass:BuildPowerReportList(currentStat)
 		t_insert(report, {
 			name = name,
 			power = nodePower,
-			powerStr = formatPower(nodePower),
 			pathPower = pathPower,
-			pathPowerStr = pathPowerStr or formatPower(pathPower),
+			pathPowerStr = pathPowerStr,
 			allocated = isAlloc,
 			id = node.id,
 			x = node.x,
@@ -1178,7 +1178,7 @@ function TreeTabClass:BuildPowerReportList(currentStat)
 		end)
 	end
 
-	return report
+	return report, formatPower
 end
 
 function TreeTabClass:FindTimelessJewel()

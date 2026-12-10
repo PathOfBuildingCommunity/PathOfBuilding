@@ -89,7 +89,8 @@ describe("TreeTab", function()
 		}
 		treeTab.build.calcsTab.mainEnv = { grantedPassives = {} }
 
-		local report = treeTab:BuildPowerReportList({ stat = "Damage", label = "Damage" })
+		local stat = { stat = "Damage", label = "Damage" }
+		local report, formatPower = treeTab:BuildPowerReportList(stat)
 
 		assert.are.same(2, #report)
 		assert.are.same("Mastery", report[1].type)
@@ -98,6 +99,14 @@ describe("TreeTab", function()
 		assert.are.same(2, report[1].pathDist)
 		assert.are.same(10, report[2].power)
 		assert.are.same("Two Hand Mastery: Gain 10 Damage", report[2].name)
+
+		local list = treeTab.controls.powerReportList
+		list:SetReport(stat, report, formatPower)
+		assert.is_nil(report[1].powerStr)
+		assert.are.same(colorCodes.POSITIVE .. "20.0", list:GetRowValue(3, 1, report[1]))
+		assert.are.same(colorCodes.POSITIVE .. "10.0", list:GetRowValue(5, 1, report[1]))
+		assert.is_nil(report[2].powerStr)
+		assert.are.same("--", list:GetRowValue(5, 1, { pathPowerStr = "--" }))
 	end)
 
 	describe("CopyTree", function()

@@ -46,9 +46,10 @@ function PowerReportListClass:PowerReportListControl(anchor, rect, nodeSelectCal
 	return self
 end
 
-function PowerReportListClass:SetReport(stat, report)
+function PowerReportListClass:SetReport(stat, report, formatPower)
 	self.powerColumn.label = stat and stat.label or ""
 	self.originalList = report or {}
+	self.formatPower = formatPower
 
 	if stat and stat.stat then
 		self.label = report and "Click to focus node on tree" or "Building Tree..."
@@ -132,11 +133,16 @@ function PowerReportListClass:OnSelClick(index, report, doubleClick)
 end
 
 function PowerReportListClass:GetRowValue(column, index, report)
+	if column == 3 then
+		report.powerStr = report.powerStr or (self.formatPower and self.formatPower(report.power))
+		return report.powerStr or ""
+	elseif column == 5 then
+		report.pathPowerStr = report.pathPowerStr or (self.formatPower and self.formatPower(report.pathPower))
+		return report.pathPowerStr or ""
+	end
 	return column == 1 and report.type
 		or column == 2 and report.name
-		or column == 3 and report.powerStr
 		or column == 4 and (report.pathDist == 1000 and "Anoint" or report.pathDist)
-		or column == 5 and report.pathPowerStr
 		or ""
 end
 
