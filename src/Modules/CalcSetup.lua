@@ -1076,7 +1076,7 @@ function calcs.initEnv(build, mode, override, specEnv, queryObserver)
 		-- Wickerman slots follow ordinary equipment. Collect their bonus modifiers
 		-- before scaling gloves/boots so the result does not depend on slot order.
 		-- Glove/boot bonus scaling must include Custom Modifiers and Wickerman items as well as passive nodes.
-		local equipmentBonusModDB = new("ModDB"):ModDB(env.initialNodeModDB)
+		local equipmentBonusModDB = new("ModDB"):ModDB(env.initialNodeModDB, env.queryObserver)
 		equipmentBonusModDB:AddList(build.configTab.modList)
 		for _, item in pairs(items) do
 			if item.type == "Viscera" then
@@ -1529,7 +1529,7 @@ function calcs.initEnv(build, mode, override, specEnv, queryObserver)
 	-- Merge Granted Skills Tables
 	env.grantedSkills = tableConcat(env.grantedSkillsNodes, env.grantedSkillsItems)
 	-- Create skill groups for influence-gated curses entered in Custom Modifiers, just like item-granted curses.
-	for _, skill in ipairs(build.configTab.modList:List(nil, "ExtraSkill")) do
+	for _, skill in ipairs(calcs.observedModList(env, build.configTab.modList):List(nil, "ExtraSkill")) do
 		if skill.itemRequirement and env.data.skills[skill.skillId] then
 			local grantedSkill = copyTable(skill)
 			grantedSkill.source = "Config"
