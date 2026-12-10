@@ -1060,7 +1060,11 @@ end
 
 function TreeTabClass:SetPowerCalc(powerStat)
 	self.viewer.showHeatMap = true
-	self.build.buildFlag = true
+	-- Changing only the report metric does not change the build calculation
+	-- inputs.  Keep the existing output revision so CalcsTab can reuse scalar
+	-- candidate results from the preceding report.  A real build change may
+	-- already have set buildFlag; leave that flag untouched so OnFrame still
+	-- rebuilds the normal output before starting the report.
 	self.build.calcsTab.powerBuildFlag = true
 	self.build.calcsTab.powerStat = powerStat
 	self.controls.powerReportList:SetReport(powerStat, nil)

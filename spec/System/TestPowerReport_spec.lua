@@ -264,6 +264,99 @@ describe("PowerBuilder calculation options", function()
 	end)
 end)
 
+describe("Power report scalar precalculation", function()
+	local function findStat(stat)
+		return findPowerStat(stat)
+	end
+
+	local function snapshotPower(tab)
+		local snapshot = { nodes = { }, clusters = { }, maximum = copyTable(tab.powerMax) }
+		for id, node in pairs(build.spec.nodes) do
+			snapshot.nodes[id] = copyTable(node.power)
+		end
+		for id, node in pairs(build.spec.tree.clusterNodeMap) do
+			snapshot.clusters[id] = copyTable(node.power)
+		end
+		return snapshot
+	end
+
+	local function countCalculations(tab)
+		local original = tab.miscCalculator[1]
+		local calls = 0
+		tab.miscCalculator[1] = function(...)
+			calls = calls + 1
+			return original(...)
+		end
+		return function()
+			tab.miscCalculator[1] = original
+			return calls
+		end
+	end
+
+	before_each(function()
+		newBuild()
+		runCallback("OnFrame")
+		build.calcsTab.nodePowerMaxDepth = 1
+	end)
+
+	it("reuses complete Hit DPS scalars for Life with exact output parity", function()
+		local tab = build.calcsTab
+		tab.powerStat = findStat("TotalDPS")
+		local finishCount = countCalculations(tab)
+		tab:PowerBuilder(true)
+		local hitCalls = finishCount()
+		local hitPower = snapshotPower(tab)
+		assert.is_true(hitCalls > 0)
+
+		tab.powerStat = findStat("Life")
+		local finishLifeCount = countCalculations(tab)
+		tab:PowerBuilder(true)
+		local lifeCalls = finishLifeCount()
+		local cachedLife = snapshotPower(tab)
+		assert.are.equal(0, lifeCalls)
+
+		tab.powerStat = findStat("TotalDPS")
+		local finishHitAgainCount = countCalculations(tab)
+		tab:PowerBuilder(true)
+		assert.are.equal(0, finishHitAgainCount())
+		assert.same(hitPower, snapshotPower(tab))
+
+		-- The revision boundary must discard the scalar table and reproduce the
+		-- same Life report through the ordinary calculator.
+		tab:InvalidatePowerMetricCache()
+		tab.powerStat = findStat("Life")
+		local finishFreshCount = countCalculations(tab)
+		tab:PowerBuilder(true)
+		local freshLifeCalls = finishFreshCount()
+		assert.is_true(freshLifeCalls > 0)
+		assert.same(cachedLife, snapshotPower(tab))
+		assert.is_not.same(hitPower, cachedLife)
+	end)
+
+	it("reuses the completed shallow depth when a report expands", function()
+		local tab = build.calcsTab
+		tab.powerStat = findStat("TotalDPS")
+		local finishFirstCount = countCalculations(tab)
+		tab:PowerBuilder(true)
+		local firstCalls = finishFirstCount()
+		assert.is_true(firstCalls > 0)
+
+		tab.nodePowerMaxDepth = 2
+		local finishExpandedCount = countCalculations(tab)
+		tab:PowerBuilder(true)
+		local expandedCalls = finishExpandedCount()
+		assert.is_true(expandedCalls > 0)
+		assert.is_true(expandedCalls < firstCalls)
+	end)
+
+	it("does not mark the normal build dirty for a metric-only switch", function()
+		build.buildFlag = false
+		build.treeTab:SetPowerCalc(findStat("Life"))
+		assert.is_false(build.buildFlag)
+		assert.is_true(build.calcsTab.powerBuildFlag)
+	end)
+end)
+
 describe("Power report cluster calculations", function()
 	local calcsTab, originalCalculator, originalTime, originalProgress, originalComplete
 	local clusterNodes, clusterCalls, hitDPS
