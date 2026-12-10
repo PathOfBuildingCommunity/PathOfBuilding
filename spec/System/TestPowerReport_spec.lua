@@ -810,6 +810,31 @@ describe("Power report relevance", function()
 end)
 
 describe("Full DPS passive comparisons", function()
+	it("keeps configured Impale stacks intact across passive candidates", function()
+		newBuild()
+		build.skillsTab:PasteSocketGroup("Fireball 20/0  1")
+		build.skillsTab.socketGroupList[1].includeInFullDPS = true
+		build.configTab.enemyModList:NewMod("Multiplier:ImpaleStacks", "BASE", 99, "Config", { type = "Condition", var = "Combat" })
+		build.buildFlag = true
+		runCallback("OnFrame")
+		local calcs = build.calcsTab.calcs
+		local ordinary = build.calcsTab:GetMiscCalculator()
+		local init, enemySnapshot = calcs.initEnv
+		calcs.initEnv = function(...)
+			local env, player, enemy, minion = init(...)
+			enemySnapshot = enemySnapshot or enemy
+			return env, player, enemy, minion
+		end
+		local ok, report = pcall(calcs.getFullDPSPowerCalculator, build, ordinary)
+		calcs.initEnv = init
+		assert.is_true(ok, tostring(report))
+		local node = build.spec.nodes[build.spec.tree.notableMap["heart of flame"].id]
+		for _, change in ipairs({ { }, { addNodes = { [node] = true } }, { } }) do
+			assert.are.equal(ordinary(change, true).FullDPS, report(change, true).FullDPS)
+			assert.are.equal(99, enemySnapshot.mods["Multiplier:ImpaleStacks"][1].value)
+		end
+	end)
+
 	it("matches the ordinary calculator across successive damage and no-change overrides", function()
 		newBuild()
 		build.skillsTab:PasteSocketGroup("Fireball 20/0  1")

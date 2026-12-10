@@ -184,24 +184,43 @@ local function canSkipPowerReportMainSkill(env)
 	return foundMain
 end
 
+local function hasDynamicDivisor(db)
+	if db then
+		for _, mods in pairs(db.mods) do
+			for _, mod in ipairs(mods) do
+				for _, tag in ipairs(mod) do
+					if tag.divVar then
+						return true
+					end
+				end
+			end
+		end
+	end
+end
+
 function calcs.getFullDPSPowerCalculator(build, calculate)
-	-- The eligibility pass already constructs the immutable base snapshots that
-	-- every candidate needs. Reuse those exact parent databases; rebuilding a
-	-- snapshot from an override risks changing which modifiers live locally and
-	-- which live on the parent.
-	local initialEnv, cachedPlayerDB, cachedEnemyDB, cachedMinionDB = calcs.initEnv(build, "CALCULATOR")
+	local initialEnv, player, enemy, minion = calcs.initEnv(build, "CALCULATOR")
 	if not canSkipPowerReportMainSkill(initialEnv) then
 		return calculate
+	end
+	-- specCopy gives each candidate its own modifier buckets. It shares the
+	-- mod records, so use fresh inputs when EvalMod can write a dynamic divisor.
+	local template
+	if not (hasDynamicDivisor(player) or hasDynamicDivisor(enemy) or hasDynamicDivisor(minion)) then
+		template = { modDB = player, enemyDB = enemy, minion = minion and { modDB = minion } }
 	end
 	return function(override, useFullDPS, options)
 		if options and options.queryObserver then
 			return calculate(override, useFullDPS, options)
 		end
-		local env = calcs.initEnv(build, "CALCULATOR", override, {
-			cachedPlayerDB = cachedPlayerDB,
-			cachedEnemyDB = cachedEnemyDB,
-			cachedMinionDB = cachedMinionDB,
-		})
+		local specEnv
+		if template and not (override and override.spec and override.spec ~= build.spec) then
+			local p, e, m = specCopy(template)
+			specEnv = { cachedPlayerDB = p, cachedEnemyDB = e, cachedMinionDB = m }
+		else
+			specEnv = { useBaseSnapshotAsParent = true }
+		end
+		local env, cachedPlayerDB, cachedEnemyDB, cachedMinionDB = calcs.initEnv(build, "CALCULATOR", override, specEnv)
 		-- A passive change may alter which skills contribute.
 		if not canSkipPowerReportMainSkill(env) then
 			return calculate(override, useFullDPS, options)
