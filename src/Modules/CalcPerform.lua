@@ -2222,7 +2222,7 @@ function calcs.perform(env, skipEHP)
 					end
 					if req > out.val then
 						out.val = req
-						out.source = reqSource
+						out.source = reqSource.source == "Item" and reqSource.sourceItem.name or reqSource.sourceGem.nameSpec
 					end
 					if breakdown then
 						local row = {
