@@ -323,7 +323,7 @@ describe("Power report scalar precalculation", function()
 
 		-- The revision boundary must discard the scalar table and reproduce the
 		-- same Life report through the ordinary calculator.
-		tab:InvalidatePowerMetricCache()
+		tab:BuildOutput()
 		tab.powerStat = findStat("Life")
 		local finishFreshCount = countCalculations(tab)
 		tab:PowerBuilder(true)
@@ -416,7 +416,6 @@ describe("Power report cluster calculations", function()
 		calcsTab.powerStat = hitDPS
 		calcsTab:PowerBuilder()
 		assert.is_true(clusterCalls > 0)
-		local initialCalls = clusterCalls
 		local initialPowers = { }
 		for node in pairs(clusterNodes) do
 			initialPowers[node] = copyTable(node.power)
@@ -435,7 +434,7 @@ describe("Power report cluster calculations", function()
 
 		calcsTab.powerStat = hitDPS
 		calcsTab:PowerBuilder()
-		assert.are.equal(initialCalls, clusterCalls)
+		assert.are.equal(0, clusterCalls)
 		for node in pairs(clusterNodes) do
 			assert.same(initialPowers[node], node.power)
 		end

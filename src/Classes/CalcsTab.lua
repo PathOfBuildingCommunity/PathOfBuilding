@@ -9,10 +9,8 @@ local t_insert = table.insert
 local m_max = math.max
 local m_floor = math.floor
 
--- Keep this deliberately bounded. A full-size tree report usually has a few
--- thousand candidates; retaining every candidate from an unbounded sequence
--- of ad-hoc builds would turn a latency optimisation into a leak.
 local POWER_METRIC_CACHE_MAX_ENTRIES = 10000
+local hitDPS = { stat = "TotalDPS" }
 
 local buffModeDropList = {
 	{ label = "Unbuffed", buffMode = "UNBUFFED" },
@@ -162,9 +160,6 @@ Effective DPS: Curses and enemy properties (such as resistances and status condi
 
 	self.controls.scrollBar = new("ScrollBarControl"):ScrollBarControl({"TOPRIGHT",self,"TOPRIGHT"}, {0, 0, 18, 0}, 50, "VERTICAL", true)
 	self.powerBuilderInitialized = nil
-	self.powerMetricCache = nil
-	self.powerMetricCacheRevision = nil
-	self.powerBuilderGeneration = 0
 	return self
 end
 
@@ -450,7 +445,7 @@ function CalcsTabClass:BuildOutput()
 	-- The normal output revision is the ownership boundary for report
 	-- candidates.  Rebuilding MAIN/CALCS changes every candidate's context,
 	-- even when an individual node happens to have the same modifiers.
-	self:InvalidatePowerMetricCache()
+	self.powerMetricCache = nil
 	self.powerBuildFlag = true
 
 	--[[
@@ -509,137 +504,15 @@ function CalcsTabClass:BuildPower()
 	end
 end
 
-local powerMetricStatTables = {
-	Life = { stat = "Life" },
-	TotalDPS = { stat = "TotalDPS" },
-}
-
-local function powerMetricKey(powerStat)
-	if powerStat and powerStat.stat and powerMetricStatTables[powerStat.stat] then
-		return powerStat.stat
+-- Ordinary nodes and cluster templates keep their table identity for this
+-- build revision. Synthetic mastery nodes are recreated for every report.
+local function pathMetricKey(nodes, removing)
+	local ids = { }
+	for node in pairs(nodes) do
+		ids[#ids + 1] = node.powerReportIdentity or tostring(node.id)
 	end
-	return nil
-end
-
-local function encodedPowerIdentity(value)
-	local text = tostring(value or "")
-	return #text .. ":" .. text
-end
-
-local function powerNodeIdentity(node)
-	-- Normal nodes have stable typed ids. Generated mastery effects share the
-	-- source node id, so their effect id is part of the identity as well. Keep
-	-- this small: path keys are made for every path candidate.
-	if node.powerReportMasteryEffectId then
-		return "mastery:" .. encodedPowerIdentity(node.id) .. ":" .. encodedPowerIdentity(node.powerReportMasteryEffectId)
-	end
-	return "node:" .. encodedPowerIdentity(node.id)
-end
-
-local function powerOverrideCacheKey(override)
-	local groups = { }
-	for _, operation in ipairs({ "addNodes", "removeNodes" }) do
-		local nodes = override and override[operation]
-		if nodes and next(nodes) then
-			local identities = { }
-			for node in pairs(nodes) do
-				identities[#identities + 1] = powerNodeIdentity(node)
-			end
-			table.sort(identities)
-			groups[#groups + 1] = operation .. ":" .. table.concat(identities, ",")
-		end
-	end
-	if #groups == 0 then
-		return nil
-	end
-	return table.concat(groups, ";")
-end
-
-local function outputPowerMetric(output, metricKey)
-	local present = output and output[metricKey] ~= nil
-	if metricKey == "TotalDPS" then
-		present = present or output and output.Minion and output.Minion.TotalDPS ~= nil
-	end
-	if not present then
-		return false, 0
-	end
-	return true, data.powerStatList.GetFromOutput(output, powerMetricStatTables[metricKey], true)
-end
-
-local function powerMetricProfileKey()
-	return "ordinary-hit-life"
-end
-
-local function supportsPowerMetricCache(powerStat, useFullDPS, calcOptions)
-	return not useFullDPS and calcOptions.skipEHP and calcOptions.skipFullDPS and
-		powerMetricKey(powerStat) ~= nil
-end
-
-function CalcsTabClass:InvalidatePowerMetricCache()
-	self.powerMetricCache = nil
-	self.powerMetricCacheRevision = self.build and self.build.outputRevision or nil
-end
-
-function CalcsTabClass:GetPowerMetricCache(profileKey, calcBase)
-	local revision = self.build.outputRevision or 0
-	if self.powerMetricCacheRevision ~= revision then
-		self.powerMetricCache = nil
-		self.powerMetricCacheRevision = revision
-	end
-	self.powerMetricCache = self.powerMetricCache or { profiles = { } }
-	local profile = self.powerMetricCache.profiles[profileKey]
-	if not profile or profile.mainEnv ~= self.mainEnv or profile.calcBase ~= calcBase then
-		profile = {
-			mainEnv = self.mainEnv,
-			calcBase = calcBase,
-			entries = { },
-			entryCount = 0,
-		}
-		self.powerMetricCache.profiles[profileKey] = profile
-	end
-	return profile
-end
-
-local function cachePowerMetricCandidate(profile, key, output)
-	if not profile then
-		return
-	end
-	local entry = profile.entries[key]
-	if not entry then
-		if profile.entryCount >= POWER_METRIC_CACHE_MAX_ENTRIES then
-			return
-		end
-		entry = { }
-		profile.entries[key] = entry
-		profile.entryCount = profile.entryCount + 1
-	end
-	for metricKey in pairs(powerMetricStatTables) do
-		local present, value = outputPowerMetric(output, metricKey)
-		-- Keep presence separate from value: zero is a valid calculated scalar,
-		-- while an omitted field means this stage cannot satisfy the cache hit.
-		-- Do not overwrite an already captured scalar when a later compatible
-		-- output omits that field.
-		if present then
-			entry[metricKey] = value
-		end
-	end
-end
-
-local function getCachedPowerMetric(profile, key, powerStat, calcBase)
-	local metricKey = powerMetricKey(powerStat)
-	if not metricKey then
-		return nil
-	end
-	local entry = profile and profile.entries[key]
-	local value = entry and entry[metricKey]
-	if value == nil then
-		return nil
-	end
-	local candidateValue = value
-	if powerStat.transform then
-		candidateValue = powerStat.transform(candidateValue)
-	end
-	return candidateValue - data.powerStatList.GetFromOutput(calcBase, powerStat)
+	table.sort(ids)
+	return (removing and "-" or "+") .. table.concat(ids, ",")
 end
 
 local function nodePowerCacheKey(node, radiusNodes)
@@ -679,16 +552,17 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration)
 		stopAfterPlayerLife = self.powerStat and self.powerStat.stat == "Life" or nil,
 	}
 	local calcFunc, calcBase = self:GetMiscCalculator()
-	local metricCacheProfile
-	if supportsPowerMetricCache(self.powerStat, useFullDPS, calcOptions) then
-		metricCacheProfile = self:GetPowerMetricCache(powerMetricProfileKey(), calcBase)
+	local stat = useSingleStat and self.powerStat.stat
+	local metrics
+	if (stat == "TotalDPS" or stat == "Life") and calcOptions.skipEHP and not useFullDPS then
+		metrics = self.powerMetricCache
+		if not metrics or metrics.base ~= calcBase or metrics.revision ~= self.build.outputRevision
+			or metrics.disableRelevance ~= disableRelevance then
+			metrics = { base = calcBase, revision = self.build.outputRevision, disableRelevance = disableRelevance,
+				singles = { }, paths = { }, count = 0 }
+			self.powerMetricCache = metrics
+		end
 	end
-	-- The cache is for a changed metric or an expanded/shrunk depth. A repeat
-	-- of the same report still runs normally; this keeps the report a useful
-	-- fresh calculation while preserving overlap between adjacent reports.
-	local reuseMetricCache = metricCacheProfile and
-		(metricCacheProfile.lastMetricKey ~= self.powerStat.stat or
-		metricCacheProfile.lastDepth ~= self.nodePowerMaxDepth)
 	local relevance
 	if useFullDPS and calcBase.FullDPS ~= nil then
 		calcFunc = self.calcs.getFullDPSPowerCalculator(self.build, calcFunc)
@@ -699,21 +573,34 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration)
 		end
 		return calcFunc(override, useFullDPS, calcOptions), false
 	end
-	local function calcNodePower(override)
-		local cacheKey = powerOverrideCacheKey(override)
-		if useSingleStat and reuseMetricCache and metricCacheProfile and cacheKey then
-			local cached = getCachedPowerMetric(metricCacheProfile, cacheKey, self.powerStat, calcBase)
-			if cached ~= nil then
-				return cached
+	local function calcNodePower(override, singleKey)
+		local entries, key, entry
+		if metrics then
+			entries = singleKey and metrics.singles or metrics.paths
+			key = singleKey or pathMetricKey(override.addNodes or override.removeNodes, override.removeNodes ~= nil)
+			entry = entries[key]
+			if entry and entry[stat] ~= nil then
+				return entry[stat] - data.powerStatList.GetFromOutput(calcBase, self.powerStat)
 			end
 		end
 		local output, skipped = calcPower(override)
 		if useSingleStat then
-			local score = self:CalculatePowerStat(self.powerStat, output, calcBase)
-			if metricCacheProfile and cacheKey and not skipped then
-				cachePowerMetricCandidate(metricCacheProfile, cacheKey, output)
+			if entries and (entry or metrics.count < POWER_METRIC_CACHE_MAX_ENTRIES) then
+				if not entry then
+					entry = { }
+					entries[key] = entry
+					metrics.count = metrics.count + 1
+				end
+				-- When relevance bypasses a candidate it only proves the requested
+				-- stat. Likewise, a Life-only pass cannot supply an offensive stat.
+				if output.Life ~= nil and (not skipped or stat == "Life") then
+					entry.Life = output.Life
+				end
+				if stat == "TotalDPS" and (output.TotalDPS ~= nil or output.Minion and output.Minion.TotalDPS ~= nil) then
+					entry.TotalDPS = data.powerStatList.GetFromOutput(output, hitDPS)
+				end
 			end
-			return score
+			return self:CalculatePowerStat(self.powerStat, output, calcBase)
 		end
 		local offence, defence = self:CalculateCombinedOffDefStat(output, calcBase)
 		return { offence = offence, defence = defence }
@@ -761,7 +648,7 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration)
 			id = node.id,
 			type = node.type,
 			name = node.name,
-			powerReportMasteryEffectId = effect.id,
+			powerReportIdentity = "mastery:" .. node.id .. ":" .. effect.id,
 			sd = { },
 		}
 		for i, sd in ipairs(effect.sd or { }) do
@@ -862,7 +749,7 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration)
 			if not node.alloc and node.modKey ~= "" and not self.mainEnv.grantedPassives[nodeId] then
 				local key = nodePowerCacheKey(node, radiusNodes)
 				if not cache[key] then
-					cache[key] = calcNodePower({ addNodes = { [node] = true } })
+					cache[key] = calcNodePower({ addNodes = { [node] = true } }, key)
 				end
 				local output = cache[key]
 				calculateAddNodePower(node.power, distance, node, output, function()
@@ -875,7 +762,7 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration)
 			elseif useSingleStat and node.alloc and node.modKey ~= "" and not self.mainEnv.grantedPassives[nodeId] then
 				local key = nodePowerCacheKey(node, radiusNodes)
 				if not cache[key] then
-					cache[key] = calcNodePower({ removeNodes = { [node] = true } })
+					cache[key] = calcNodePower({ removeNodes = { [node] = true } }, key)
 				end
 				node.power.singleStat = cache[key]
 				if node.depends and not node.ascendancyName then
@@ -923,7 +810,7 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration)
 					if effectNode.modKey ~= "" then
 						local key = nodePowerCacheKey(effectNode, radiusNodes)
 						if not cache[key] then
-							cache[key] = calcNodePower({ addNodes = { [effectNode] = true } })
+							cache[key] = calcNodePower({ addNodes = { [effectNode] = true } }, key == effectNode and effectNode.powerReportIdentity or key)
 						end
 						local output = cache[key]
 						node.power.masteryEffects[effect.id] = { }
@@ -975,7 +862,7 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration)
 		if useSingleStat and not node.alloc and node.modKey ~= "" and not self.mainEnv.grantedPassives[node.id] then
 			local key = nodePowerCacheKey(node, radiusNodes)
 			if not cache[key] then
-				cache[key] = calcNodePower({ addNodes = { [node] = true } })
+				cache[key] = calcNodePower({ addNodes = { [node] = true } }, key)
 			end
 			node.power.singleStat = cache[key]
 			nodeIndex = nodeIndex + 1
@@ -990,10 +877,6 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration)
 	end
 	self.powerMax = newPowerMax
 	self.powerBuilderInitialized = true
-	if metricCacheProfile and not reportCancelled() then
-		metricCacheProfile.lastMetricKey = self.powerStat.stat
-		metricCacheProfile.lastDepth = self.nodePowerMaxDepth
-	end
 	-- ConPrintf("Power Build time: %d ms", GetTime() - timer_start)
 end
 
