@@ -296,6 +296,13 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 		return (x - offsetX) / scale,
 				(y - offsetY) / scale
 	end
+	local clipConnectors = self.zoom >= 2 and scale > 0
+	local screenLeft, screenTop, screenRight, screenBottom
+	if clipConnectors then
+		local screenWidth, screenHeight = GetVirtualScreenSize()
+		screenLeft, screenTop = screenToTree(0, 0)
+		screenRight, screenBottom = screenToTree(screenWidth, screenHeight)
+	end
 
 	if IsKeyDown("SHIFT") then
 		-- Enable path tracing mode
@@ -717,6 +724,14 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 
 		-- Convert vertex coordinates to screen-space and add them to the coordinate array
 		local vert = connector.vert[state]
+		-- The four vertices also enclose curved connectors and their frame padding.
+		if clipConnectors
+			and (m_max(vert[1], vert[3], vert[5], vert[7]) < screenLeft
+				or m_min(vert[1], vert[3], vert[5], vert[7]) > screenRight
+				or m_max(vert[2], vert[4], vert[6], vert[8]) < screenTop
+				or m_min(vert[2], vert[4], vert[6], vert[8]) > screenBottom) then
+			return
+		end
 		connector.c[1], connector.c[2] = treeToScreen(vert[1], vert[2])
 		connector.c[3], connector.c[4] = treeToScreen(vert[3], vert[4])
 		connector.c[5], connector.c[6] = treeToScreen(vert[5], vert[6])
