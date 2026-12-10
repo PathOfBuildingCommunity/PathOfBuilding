@@ -479,7 +479,9 @@ function CalcsTabClass:BuildOutput()
 end
 
 -- Controls the coroutine that calculates node power
-function CalcsTabClass:BuildPower()
+---@param inputActive boolean? True while the passive tree is being interacted with.
+function CalcsTabClass:BuildPower(inputActive)
+	self.build.powerBuilderInputActive = inputActive == true
 	if self.powerBuildFlag then
 		self.powerBuildFlag = false
 		self.powerMax = nil
@@ -690,7 +692,7 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration)
 	local total = 0
 	local function yieldForPowerBudget()
 		if coroutine.running() and GetTime() - start >
-			((self.build.treeTab and self.build.treeTab.viewer and self.build.treeTab.viewer.dragging) and 8 or 100) then
+			(self.build.powerBuilderInputActive and 8 or 100) then
 			if self.build.powerBuilderProgressCallback then
 				self.build.powerBuilderProgressCallback(m_floor(nodeIndex/total*100))
 			end
