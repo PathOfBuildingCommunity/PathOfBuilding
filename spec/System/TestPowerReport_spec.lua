@@ -416,6 +416,7 @@ describe("On-demand Full DPS power reports", function()
 		assert.is_not_nil(next(cache.paths))
 		local scores = copyTable(list.originalList)
 
+		tab.fullDPSPowerCache = nil
 		tab.powerMax = nil
 		tab:PowerBuilder()
 		local exact = tree:BuildPowerReportList(stat)
