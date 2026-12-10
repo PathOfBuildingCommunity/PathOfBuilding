@@ -1843,7 +1843,7 @@ function calcs.initEnv(build, mode, override, specEnv)
 						local grantedEffectList = gemInstance.gemData and gemInstance.gemData.grantedEffectList or { gemInstance.grantedEffect }
 						local gemSkill
 						for index, grantedEffect in ipairs(grantedEffectList) do
-							if not grantedEffect.support and not grantedEffect.unsupported and (not grantedEffect.hasGlobalEffect or gemInstance["enableGlobal"..index]) then
+							if calcLib.isActiveGemEffectEnabled(gemInstance, grantedEffect, index) then
 								slotHasActiveSkill = true
 								local socketQuality = getMatchingSocketQuality(env, groupCfg, gemInstance, socketIndexByGem[gemInstance])
 								local actualQuality = gemInstance.quality + socketQuality
