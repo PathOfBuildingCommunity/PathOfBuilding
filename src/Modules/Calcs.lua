@@ -186,15 +186,22 @@ local function canSkipPowerReportMainSkill(env)
 end
 
 function calcs.getFullDPSPowerCalculator(build, calculate)
-	if not canSkipPowerReportMainSkill(calcs.initEnv(build, "CALCULATOR")) then
+	-- The eligibility pass already constructs the immutable base snapshots that
+	-- every candidate needs. Reuse those exact parent databases; rebuilding a
+	-- snapshot from an override risks changing which modifiers live locally and
+	-- which live on the parent.
+	local initialEnv, cachedPlayerDB, cachedEnemyDB, cachedMinionDB = calcs.initEnv(build, "CALCULATOR")
+	if not canSkipPowerReportMainSkill(initialEnv) then
 		return calculate
 	end
 	return function(override, useFullDPS, options)
 		if options and options.queryObserver then
 			return calculate(override, useFullDPS, options)
 		end
-		local env, cachedPlayerDB, cachedEnemyDB, cachedMinionDB = calcs.initEnv(build, "CALCULATOR", override, {
-			useBaseSnapshotAsParent = true,
+		local env = calcs.initEnv(build, "CALCULATOR", override, {
+			cachedPlayerDB = cachedPlayerDB,
+			cachedEnemyDB = cachedEnemyDB,
+			cachedMinionDB = cachedMinionDB,
 		})
 		-- A passive change may alter which skills contribute.
 		if not canSkipPowerReportMainSkill(env) then
