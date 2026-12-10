@@ -108,7 +108,7 @@ describe("Common", function()
 
 		assert.are.same({ "aa bb", "cc dd" }, wrap("aa bb cc dd", 5))
 		assert.are.same({ "abc", "de" }, wrap("abc de", 3))
-		assert.are.same({ "^7abcd", "^xFF0000efgh", "ij" }, wrap("^7abcd ^xFF0000efgh ij", 4))
+		assert.are.same({ "^7blue", "^xFF0000ruby", "up" }, wrap("^7blue ^xFF0000ruby up", 4))
 		assert.are.same({ "abcdefgh", "xy" }, wrap("abcdefgh xy", 3))
 	end)
 end)
