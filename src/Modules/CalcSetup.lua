@@ -594,6 +594,7 @@ function calcs.initEnv(build, mode, override, specEnv, queryObserver)
 	local cachedPlayerDB = specEnv and specEnv.cachedPlayerDB or nil
 	local cachedEnemyDB = specEnv and specEnv.cachedEnemyDB or nil
 	local cachedMinionDB = specEnv and specEnv.cachedMinionDB or nil
+	local useBaseSnapshotAsParent = specEnv and specEnv.useBaseSnapshotAsParent
 	local env = specEnv and specEnv.env or nil
 	local accelerate = specEnv and specEnv.accelerate or { }
 
@@ -800,8 +801,15 @@ function calcs.initEnv(build, mode, override, specEnv, queryObserver)
 		-- Add mods from the party tab
 		env.enemyDB:AddList(build.partyTab.enemyModList)
 
-		cachedPlayerDB, cachedEnemyDB, cachedMinionDB = specCopy(env)
-	else
+		if useBaseSnapshotAsParent or not (specEnv and specEnv.skipBaseSnapshot) then
+			cachedPlayerDB, cachedEnemyDB, cachedMinionDB = specCopy(env)
+		end
+		if useBaseSnapshotAsParent then
+			-- Full DPS uses the base modifiers as parents when starting a pass.
+			wipeEnv(env, { everything = true })
+		end
+	end
+	if useBaseSnapshotAsParent or (specEnv and specEnv.cachedPlayerDB) then
 		env.modDB.parent = cachedPlayerDB
 		env.enemyDB.parent = cachedEnemyDB
 		if cachedMinionDB and env.minion then

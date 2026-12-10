@@ -103,18 +103,20 @@ function calcs.getMiscCalculator(build)
 		env.player.output.FullDPS = fullDPS.combinedDPS
 		env.player.output.FullDotDPS = fullDPS.TotalDotDPS
 	end
+	local withoutBaseSnapshot = { skipBaseSnapshot = true }
 	return function(override, useFullDPS, options)
-		local env, cachedPlayerDB, cachedEnemyDB, cachedMinionDB = calcs.initEnv(build, "CALCULATOR", override, nil, options and options.queryObserver)
+		local calculateFullDPS = usedFullDPS and not (options and options.skipFullDPS) and (useFullDPS ~= false or build.viewMode == "TREE")
+		local specEnv = not calculateFullDPS and withoutBaseSnapshot or nil
+		local env, cachedPlayerDB, cachedEnemyDB, cachedMinionDB = calcs.initEnv(build, "CALCULATOR", override, specEnv, options and options.queryObserver)
 		-- Trigger-source calculations shared by this override's main and Full DPS passes
 		env.triggerSourceCache = { }
 		calcs.perform(env, options and options.skipEHP)
-		local mainUUID = cacheSkillUUID(env.player.mainSkill, env)
-		local mainEntry = GlobalCache.cachedData["CALCULATOR"][mainUUID]
-		if mainEntry and mainEntry.Env == env then
-			env.triggerSourceCache[mainUUID] = mainEntry
-		end
-		local calculateFullDPS = not (options and options.skipFullDPS) and (useFullDPS ~= false or build.viewMode == "TREE")
-		if calculateFullDPS and usedFullDPS then
+		if calculateFullDPS then
+			local mainUUID = cacheSkillUUID(env.player.mainSkill, env)
+			local mainEntry = GlobalCache.cachedData["CALCULATOR"][mainUUID]
+			if mainEntry and mainEntry.Env == env then
+				env.triggerSourceCache[mainUUID] = mainEntry
+			end
 			-- prevent upcoming calculation from using Cached Data and thus forcing it to re-calculate new FullDPS roll-up 
 			-- without this, FullDPS increase/decrease when for node/item/gem comparison would be all 0 as it would be comparing
 			-- A with A (due to cache reuse) instead of A with B
@@ -187,12 +189,15 @@ function calcs.getFullDPSPowerCalculator(build, calculate)
 		if options and options.queryObserver then
 			return calculate(override, useFullDPS, options)
 		end
-		local env, cachedPlayerDB, cachedEnemyDB, cachedMinionDB = calcs.initEnv(build, "CALCULATOR", override)
+		local env, cachedPlayerDB, cachedEnemyDB, cachedMinionDB = calcs.initEnv(build, "CALCULATOR", override, {
+			useBaseSnapshotAsParent = true,
+		})
 		-- A passive change may alter which skills contribute.
 		if not canSkipPowerReportMainSkill(env) then
 			return calculate(override, useFullDPS, options)
 		end
 		local fullDPS = calcs.calcFullDPS(build, "CALCULATOR", override, {
+			preparedEnv = env,
 			cachedPlayerDB = cachedPlayerDB, cachedEnemyDB = cachedEnemyDB, cachedMinionDB = cachedMinionDB,
 		})
 		return { FullDPS = fullDPS.combinedDPS }
@@ -200,7 +205,13 @@ function calcs.getFullDPSPowerCalculator(build, calculate)
 end
 
 function calcs.calcFullDPS(build, mode, override, specEnv, queryObserver)
-	local fullEnv, cachedPlayerDB, cachedEnemyDB, cachedMinionDB = calcs.initEnv(build, mode, override, specEnv, queryObserver)
+	local fullEnv, cachedPlayerDB, cachedEnemyDB, cachedMinionDB
+	if specEnv and specEnv.preparedEnv then
+		fullEnv = specEnv.preparedEnv
+		cachedPlayerDB, cachedEnemyDB, cachedMinionDB = specEnv.cachedPlayerDB, specEnv.cachedEnemyDB, specEnv.cachedMinionDB
+	else
+		fullEnv, cachedPlayerDB, cachedEnemyDB, cachedMinionDB = calcs.initEnv(build, mode, override, specEnv, queryObserver)
+	end
 	fullEnv.triggerSourceCache = mode == "CALCULATOR" and (specEnv and specEnv.triggerSourceCache or { }) or nil
 	local usedEnv = nil
 

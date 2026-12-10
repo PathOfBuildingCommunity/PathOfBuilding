@@ -514,7 +514,7 @@ end
 function CalcsTabClass:PowerBuilder(disableRelevance)
 	-- local timer_start = GetTime()
 	local useFullDPS = self.powerStat and self.powerStat.requiresFullDPS or false
-	local useClusterPower = self.powerStat and self.powerStat.stat and not self.powerStat.ignoreForNodes
+	local useSingleStat = self.powerStat and self.powerStat.stat and not self.powerStat.ignoreForNodes
 	local calcOptions = {
 		skipEHP = not (self.powerStat and self.powerStat.requiresEHP),
 		skipFullDPS = not useFullDPS,
@@ -530,13 +530,13 @@ function CalcsTabClass:PowerBuilder(disableRelevance)
 		end
 		return calcFunc(override, useFullDPS, calcOptions)
 	end
-	-- A selected metric only needs the signed gain from each candidate.
 	local function calcNodePower(override)
 		local output = calcPower(override)
-		if self.powerStat and self.powerStat.stat and not self.powerStat.ignoreForNodes then
+		if useSingleStat then
 			return self:CalculatePowerStat(self.powerStat, output, calcBase)
 		end
-		return output
+		local offence, defence = self:CalculateCombinedOffDefStat(output, calcBase)
+		return { offence = offence, defence = defence }
 	end
 	local cache = { }
 	local radiusNodes = { }
@@ -595,9 +595,9 @@ function CalcsTabClass:PowerBuilder(disableRelevance)
 		return not assignedNodeId or assignedNodeId == node.id
 	end
 
-	local function calculateAddNodePower(power, distance, node, output, buildPathNodes)
-		if self.powerStat and self.powerStat.stat and not self.powerStat.ignoreForNodes then
-			power.singleStat = output
+	local function calculateAddNodePower(power, distance, node, score, buildPathNodes)
+		if useSingleStat then
+			power.singleStat = score
 			if node.path and not node.ascendancyName then
 				newPowerMax.singleStat = m_max(newPowerMax.singleStat, power.singleStat)
 				power.pathPower = power.singleStat
@@ -606,7 +606,7 @@ function CalcsTabClass:PowerBuilder(disableRelevance)
 				end
 			end
 		elseif not self.powerStat or not self.powerStat.ignoreForNodes then
-			power.offence, power.defence = self:CalculateCombinedOffDefStat(output, calcBase)
+			power.offence, power.defence = score.offence, score.defence
 			power.singleStat = power.offence
 			if node.path and not node.ascendancyName then
 				newPowerMax.offence = m_max(newPowerMax.offence, power.offence)
@@ -658,7 +658,7 @@ function CalcsTabClass:PowerBuilder(disableRelevance)
 	distanceMap = nil
 	table.sort(distanceList, function(a, b) return a[1] < b[1] end)
 	-- Count eligible cluster nodes
-	if useClusterPower then
+	if useSingleStat then
 		for _, node in pairs(self.build.spec.tree.clusterNodeMap) do
 			if not node.alloc and node.modKey ~= "" and not self.mainEnv.grantedPassives[node.id] then
 				total = total + 1
@@ -685,23 +685,20 @@ function CalcsTabClass:PowerBuilder(disableRelevance)
 					end
 					return pathNodes
 				end)
-			elseif node.alloc and node.modKey ~= "" and not self.mainEnv.grantedPassives[nodeId] then
+			elseif useSingleStat and node.alloc and node.modKey ~= "" and not self.mainEnv.grantedPassives[nodeId] then
 				local key = nodePowerCacheKey(node, radiusNodes)
 				if not cache[key] then
 					cache[key] = calcNodePower({ removeNodes = { [node] = true } })
 				end
-				local output = cache[key]
-				if self.powerStat and self.powerStat.stat and not self.powerStat.ignoreForNodes then
-					node.power.singleStat = output
-					if node.depends and not node.ascendancyName then
-						node.power.pathPower = node.power.singleStat
+				node.power.singleStat = cache[key]
+				if node.depends and not node.ascendancyName then
+					node.power.pathPower = node.power.singleStat
+					if #node.depends > 1 then
 						local pathNodes = { }
-						for _, node in pairs(node.depends) do
-							pathNodes[node] = true
+						for _, pathNode in pairs(node.depends) do
+							pathNodes[pathNode] = true
 						end
-						if #node.depends > 1 then
-							node.power.pathPower = self:CalculatePowerStat(self.powerStat, calcPower({ removeNodes = pathNodes }), calcBase)
-						end
+						node.power.pathPower = self:CalculatePowerStat(self.powerStat, calcPower({ removeNodes = pathNodes }), calcBase)
 					end
 				end
 			end
@@ -752,7 +749,7 @@ function CalcsTabClass:PowerBuilder(disableRelevance)
 							end
 							return pathNodes
 						end)
-						if self.powerStat and self.powerStat.stat and not self.powerStat.ignoreForNodes then
+						if useSingleStat then
 							effectPower.pathPower = effectPower.pathPower or effectPower.singleStat
 							node.power.singleStat = m_max(node.power.singleStat or 0, effectPower.singleStat)
 							node.power.pathPower = m_max(node.power.pathPower or 0, effectPower.pathPower)
@@ -782,13 +779,12 @@ function CalcsTabClass:PowerBuilder(disableRelevance)
 			node.power = {}
 		end
 		wipeTable(node.power)
-		if useClusterPower and not node.alloc and node.modKey ~= "" and not self.mainEnv.grantedPassives[node.id] then
+		if useSingleStat and not node.alloc and node.modKey ~= "" and not self.mainEnv.grantedPassives[node.id] then
 			local key = nodePowerCacheKey(node, radiusNodes)
 			if not cache[key] then
 				cache[key] = calcNodePower({ addNodes = { [node] = true } })
 			end
-			local output = cache[key]
-			node.power.singleStat = output
+			node.power.singleStat = cache[key]
 			nodeIndex = nodeIndex + 1
 			if coroutine.running() and GetTime() - start > 100 then
 				if self.build.powerBuilderProgressCallback then
