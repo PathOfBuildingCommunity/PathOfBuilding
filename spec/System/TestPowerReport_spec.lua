@@ -372,6 +372,65 @@ describe("Power report scalar precalculation", function()
 	end)
 end)
 
+describe("On-demand Full DPS power reports", function()
+	local function finishReport(tab)
+		for _ = 1, 10000 do
+			if not tab.powerBuilder and not tab.powerBuildFlag then return end
+			tab:BuildPower()
+		end
+		error("Power report did not finish")
+	end
+
+	it("starts nearby and calculates Per Point only when requested", function()
+		newBuild()
+		build.skillsTab:PasteSocketGroup("Fireball 20/0  1")
+		build.skillsTab.socketGroupList[1].includeInFullDPS = true
+		build.buildFlag = true
+		runCallback("OnFrame")
+		local tab, tree = build.calcsTab, build.treeTab
+		local list = tree.controls.powerReportList
+		assert.equals(3, tab.nodePowerMaxDepth)
+		assert.equals(3, tree.controls.nodePowerMaxDepthSelect:GetSelValue())
+
+		local stat = findPowerStat("FullDPS")
+		tree:SetPowerCalc(stat)
+		finishReport(tab)
+		assert.is_false(list.pathScoresReady)
+		assert.is_true(#list.list > 0)
+		assert.equals("--", list:GetRowValue(5, 1, list.list[1]))
+		local nearby = list.originalList
+		local cache = tab.fullDPSPowerCache
+		assert.is_not_nil(next(cache.singles))
+		assert.is_nil(next(cache.paths))
+
+		tree:SetPowerReportDepth(5)
+		assert.equals(nearby, list.originalList)
+		finishReport(tab)
+		assert.equals(cache, tab.fullDPSPowerCache)
+		assert.is_false(list.pathScoresReady)
+
+		list:ReSort(5)
+		assert.is_true(tab.fullDPSPathsRequested)
+		finishReport(tab)
+		assert.is_true(list.pathScoresReady)
+		assert.is_not_nil(next(cache.paths))
+		local scores = copyTable(list.originalList)
+
+		tab.powerMax = nil
+		tab:PowerBuilder()
+		local exact = tree:BuildPowerReportList(stat)
+		local function sortRows(a, b)
+			return a.id < b.id or a.id == b.id and a.name < b.name
+		end
+		table.sort(scores, sortRows)
+		table.sort(exact, sortRows)
+		assert.same(exact, scores)
+
+		tab:BuildOutput()
+		assert.is_nil(tab.fullDPSPowerCache)
+	end)
+end)
+
 describe("Power report cluster calculations", function()
 	local calcsTab, originalCalculator, originalTime, originalProgress, originalComplete
 	local clusterNodes, clusterCalls, hitDPS

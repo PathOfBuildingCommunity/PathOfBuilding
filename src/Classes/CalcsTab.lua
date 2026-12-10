@@ -447,6 +447,8 @@ function CalcsTabClass:BuildOutput()
 	-- candidates.  Rebuilding MAIN/CALCS changes every candidate's context,
 	-- even when an individual node happens to have the same modifiers.
 	self.powerMetricCache = nil
+	self.fullDPSPowerCache = nil
+	self.deferredPowerPaths = nil
 	self.powerBuildFlag = true
 
 	--[[
@@ -485,10 +487,12 @@ function CalcsTabClass:BuildPower(inputActive)
 	if self.powerBuildFlag then
 		self.powerBuildFlag = false
 		self.powerMax = nil
+		self.deferredPowerPaths = nil
 		self.powerBuilderGeneration = (self.powerBuilderGeneration or 0) + 1
 		local generation = self.powerBuilderGeneration
+		local deferPaths = self.powerStat and self.powerStat.requiresFullDPS and not self.fullDPSPathsRequested
 		self.powerBuilder = coroutine.create(function(tab)
-			return tab:PowerBuilder(nil, generation)
+			return tab:PowerBuilder(nil, generation, deferPaths)
 		end)
 	end
 	if self.powerBuilder then
@@ -496,7 +500,9 @@ function CalcsTabClass:BuildPower(inputActive)
 		if inputActive then
 			self.powerInputUntil = now + POWER_INPUT_GRACE_MS
 		end
-		self.powerTimeBudget = self.powerInputUntil and now < self.powerInputUntil and 8 or 100
+		local nearbyPreview = self.powerStat and self.powerStat.requiresFullDPS and not self.fullDPSPathsRequested
+			and self.nodePowerMaxDepth and self.nodePowerMaxDepth <= 3
+		self.powerTimeBudget = self.powerInputUntil and now < self.powerInputUntil and 8 or (nearbyPreview and 12 or 100)
 		local generation = self.powerBuilderGeneration
 		local res, errMsg = coroutine.resume(self.powerBuilder, self)
 		if launch.devMode and not res then
@@ -542,7 +548,8 @@ end
 -- Estimate the offensive and defensive power of all unallocated nodes
 ---@param disableRelevance boolean? Private validation opt-out; never persisted.
 ---@param reportGeneration integer? Generation owned by BuildPower.
-function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration)
+---@param deferPaths boolean? Publish node scores without calculating whole-path scores.
+function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration, deferPaths)
 	-- local timer_start = GetTime()
 	reportGeneration = reportGeneration or self.powerBuilderGeneration
 	local function reportCancelled()
@@ -561,13 +568,19 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration)
 	}
 	local calcFunc, calcBase = self:GetMiscCalculator()
 	local metrics
-	if (stat == "TotalDPS" or stat == "Life") and calcOptions.skipEHP and not useFullDPS then
-		metrics = self.powerMetricCache
+	local cacheField
+	if stat == "FullDPS" and reportGeneration and calcBase.FullDPS ~= nil then
+		cacheField = "fullDPSPowerCache"
+	elseif (stat == "TotalDPS" or stat == "Life") and calcOptions.skipEHP and not useFullDPS then
+		cacheField = "powerMetricCache"
+	end
+	if cacheField then
+		metrics = self[cacheField]
 		if not metrics or metrics.base ~= calcBase or metrics.revision ~= self.build.outputRevision
 			or metrics.disableRelevance ~= disableRelevance then
 			metrics = { base = calcBase, revision = self.build.outputRevision, disableRelevance = disableRelevance,
 				singles = { }, paths = { }, count = 0 }
-			self.powerMetricCache = metrics
+			self[cacheField] = metrics
 		end
 	end
 	local relevance
@@ -578,7 +591,8 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration)
 		if relevance and relevance:CanSkip(override) then
 			return relevance.output, true
 		end
-		return calcFunc(override, useFullDPS, calcOptions), false
+		local output, canReuseFullDPS = calcFunc(override, useFullDPS, calcOptions)
+		return output, false, canReuseFullDPS
 	end
 	local function calcNodePower(override, singleKey)
 		local entries, key, entry
@@ -590,9 +604,9 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration)
 				return entry[stat] - data.powerStatList.GetFromOutput(calcBase, self.powerStat)
 			end
 		end
-		local output, skipped = calcPower(override)
+		local output, skipped, canReuseFullDPS = calcPower(override)
 		if useSingleStat then
-			if entries and (entry or metrics.count < POWER_METRIC_CACHE_MAX_ENTRIES) then
+			if entries and (stat ~= "FullDPS" or canReuseFullDPS) and (entry or metrics.count < POWER_METRIC_CACHE_MAX_ENTRIES) then
 				if not entry then
 					entry = { }
 					entries[key] = entry
@@ -600,7 +614,9 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration)
 				end
 				-- When relevance bypasses a candidate it only proves the requested
 				-- stat. Likewise, a Life-only pass cannot supply an offensive stat.
-				if output.Life ~= nil and (not skipped or stat == "Life") then
+				if canReuseFullDPS and stat == "FullDPS" then
+					entry.FullDPS = output.FullDPS
+				elseif output.Life ~= nil and (not skipped or stat == "Life") then
 					entry.Life = output.Life
 				end
 				if stat == "TotalDPS" and (output.TotalDPS ~= nil or output.Minion and output.Minion.TotalDPS ~= nil) then
@@ -624,6 +640,7 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration)
 	local distanceMap = { }
 	local distanceList = { }
 	local masteryNodeList = { }
+	local deferredPaths = deferPaths and { }
 	local newPowerMax = {
 		singleStat = 0,
 		offence = 0,
@@ -670,14 +687,31 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration)
 		return not assignedNodeId or assignedNodeId == node.id
 	end
 
-	local function calculateAddNodePower(power, distance, node, score, buildPathNodes)
+	local function calculatePathPower(power, buildOverride, updatePathPower)
+		local function calculate()
+			power.pathPower = calcNodePower(buildOverride())
+			if updatePathPower then
+				updatePathPower(power.pathPower)
+			end
+		end
+		if deferredPaths then
+			t_insert(deferredPaths, calculate)
+		else
+			calculate()
+		end
+	end
+
+	local function calculateAddNodePower(power, distance, node, score, buildPathNodes, masteryPower)
 		if useSingleStat then
 			power.singleStat = score
 			if node.path and not node.ascendancyName then
 				newPowerMax.singleStat = m_max(newPowerMax.singleStat, power.singleStat)
-				power.pathPower = power.singleStat
 				if distance > 1 then
-					power.pathPower = calcNodePower({ addNodes = buildPathNodes() })
+					calculatePathPower(power, function() return { addNodes = buildPathNodes() } end, masteryPower and function(score)
+						masteryPower.pathPower = m_max(masteryPower.pathPower or 0, score)
+					end)
+				else
+					power.pathPower = power.singleStat
 				end
 			end
 		elseif not self.powerStat or not self.powerStat.ignoreForNodes then
@@ -782,13 +816,22 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration)
 				end
 				node.power.singleStat = cache[key]
 				if node.depends and not node.ascendancyName then
-					node.power.pathPower = node.power.singleStat
 					if #node.depends > 1 then
-						local pathNodes = { }
-						for _, pathNode in pairs(node.depends) do
-							pathNodes[pathNode] = true
-						end
-						node.power.pathPower = calcNodePower({ removeNodes = pathNodes })
+						calculatePathPower(node.power, function()
+							local pathNodes = { }
+							for _, pathNode in pairs(node.depends) do
+								pathNodes[pathNode] = true
+							end
+							return { removeNodes = pathNodes }
+						end, node.type == "Mastery" and function(score)
+							local selected = self.build.spec.masterySelections[node.id]
+							local effect = selected and node.power.masteryEffects[selected]
+							if effect then
+								effect.pathPower = score
+							end
+						end)
+					else
+						node.power.pathPower = node.power.singleStat
 					end
 				end
 			end
@@ -835,11 +878,16 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration)
 								end
 							end
 							return pathNodes
-						end)
+						end, node.power)
 						if useSingleStat then
-							effectPower.pathPower = effectPower.pathPower or effectPower.singleStat
 							node.power.singleStat = m_max(node.power.singleStat or 0, effectPower.singleStat)
-							node.power.pathPower = m_max(node.power.pathPower or 0, effectPower.pathPower)
+							if not deferredPaths or effectPower.pathPower ~= nil then
+								effectPower.pathPower = effectPower.pathPower or effectPower.singleStat
+								node.power.pathPower = m_max(node.power.pathPower or 0, effectPower.pathPower)
+							elseif not node.path or node.ascendancyName then
+								effectPower.pathPower = effectPower.singleStat
+								node.power.pathPower = m_max(node.power.pathPower or 0, effectPower.pathPower)
+							end
 						elseif not self.powerStat or not self.powerStat.ignoreForNodes then
 							node.power.offence = m_max(node.power.offence or 0, effectPower.offence)
 							node.power.defence = m_max(node.power.defence or 0, effectPower.defence)
@@ -874,6 +922,20 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration)
 		end
 	end
 	self.powerMax = newPowerMax
+	self.powerPathScoresReady = not deferPaths
+	if deferredPaths then
+		self.deferredPowerPaths = function()
+			start = GetTime()
+			total = #deferredPaths
+			for index, calculate in ipairs(deferredPaths) do
+				if reportCancelled() then return end
+				calculate()
+				nodeIndex = index
+				yieldForPowerBudget()
+			end
+			self.powerPathScoresReady = true
+		end
+	end
 	self.powerBuilderInitialized = true
 	-- ConPrintf("Power Build time: %d ms", GetTime() - timer_start)
 end

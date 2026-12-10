@@ -209,7 +209,7 @@ function TreeTabClass:TreeTab(build)
 	end)
 
 	-- Control for setting max node depth to limit calculation time of the heat map
-	self.controls.nodePowerMaxDepthSelect = new("DropDownControl"):DropDownControl({ "LEFT", self.controls.treeHeatMap, "RIGHT" }, { 8, 0, 55, 20 }, { "All", 5, 10, 15, "Custom" }, function(index, value)
+	self.controls.nodePowerMaxDepthSelect = new("DropDownControl"):DropDownControl({ "LEFT", self.controls.treeHeatMap, "RIGHT" }, { 8, 0, 55, 20 }, { 3, 5, 10, 15, "All", "Custom" }, function(index, value)
 		-- Show custom value control and resize/move elements
 		self.isCustomMaxDepth = value == "Custom"
 		if self.isCustomMaxDepth then
@@ -223,32 +223,13 @@ function TreeTabClass:TreeTab(build)
 		self.controls.nodePowerMaxDepthCustom.shown = false
 		self.controls.treeHeatMapStatSelect:SetAnchor("LEFT", self.controls.nodePowerMaxDepthSelect, "RIGHT", nil, nil, nil)
 
-		local oldMax = self.build.calcsTab.nodePowerMaxDepth
-
-		if type(value) == "number" then
-			self.build.calcsTab.nodePowerMaxDepth = value
-		else
-			self.build.calcsTab.nodePowerMaxDepth = nil
-		end
-
-		-- If the heat map is shown, tell it to recalculate
-		-- if the new value is larger than the old
-		if oldMax ~= value and self.viewer.showHeatMap then
-			if oldMax ~= nil and (self.build.calcsTab.nodePowerMaxDepth == nil or self.build.calcsTab.nodePowerMaxDepth > oldMax) then
-				self:SetPowerCalc(self.build.calcsTab.powerStat)
-			end
-		end
+		self:SetPowerReportDepth(type(value) == "number" and value or nil)
 	end)
-	self.controls.nodePowerMaxDepthSelect.tooltipText = "Limit of Node distance to search (lower = faster)"
+	self.controls.nodePowerMaxDepthSelect.tooltipText = "Maximum distance from allocated passives. Choose All to search the entire tree."
 
 	-- Control for setting max node depth by custom value
 	self.controls.nodePowerMaxDepthCustom = new("EditControl"):EditControl({ "LEFT", self.controls.nodePowerMaxDepthSelect, "RIGHT" }, { 8, 0, 70, 20 }, "0", nil, "%D", nil, function(value)
-		self.build.calcsTab.nodePowerMaxDepth = tonumber(value)
-
-		-- If the heat map is shown, recalculate it with new value
-		if self.viewer.showHeatMap then
-			self:SetPowerCalc(self.build.calcsTab.powerStat)
-		end
+		self:SetPowerReportDepth(tonumber(value))
 	end)
 	self.controls.nodePowerMaxDepthCustom.shown = false
 
@@ -286,6 +267,9 @@ function TreeTabClass:TreeTab(build)
 		end
 	end)
 	self.controls.powerReportList.shown = false
+	self.controls.powerReportList.requestPathPower = function()
+		self:RequestPowerReportPaths()
+	end
 	-- Progress callback from the CalcsTab power builder coroutine
 	self.powerBuilderToastId = nil
 	self.lastProgressToastUpdate = 0
@@ -312,9 +296,11 @@ function TreeTabClass:TreeTab(build)
 	end
 	-- Completion callback from the CalcsTab power builder coroutine
 	self.build.powerBuilderCallback = function()
-		local powerStat = self.build.calcsTab.powerStat or data.powerStatList[1]
+		local tab = self.build.calcsTab
+		local powerStat = tab.powerStat or data.powerStatList[1]
 		local report, formatPower = self:BuildPowerReportList(powerStat)
-		self.controls.powerReportList:SetReport(powerStat, report, formatPower)
+		self.controls.powerReportList:SetReport(powerStat, report, formatPower, tab.powerPathScoresReady)
+		self.powerReportRevision = self.build.outputRevision
 
 		if self.powerBuilderToastId then
 			ToastNotification:ClearDismissed(self.powerBuilderToastId)
@@ -1058,21 +1044,58 @@ function TreeTabClass:OpenMasteryPopup(node, viewPort)
 	end
 end
 
-function TreeTabClass:SetPowerCalc(powerStat)
+function TreeTabClass:SetPowerReportDepth(depth)
+	local tab = self.build.calcsTab
+	local oldDepth = tab.nodePowerMaxDepth
+	if oldDepth == depth then
+		return
+	end
+	tab.nodePowerMaxDepth = depth
+	if self.viewer.showHeatMap then
+		local expanding = oldDepth and (not depth or depth > oldDepth)
+		local keepReport = expanding and not self.build.buildFlag and self.powerReportRevision == self.build.outputRevision
+		self:SetPowerCalc(tab.powerStat, keepReport)
+	end
+end
+
+function TreeTabClass:SetPowerCalc(powerStat, keepReport)
 	self.viewer.showHeatMap = true
 	-- Changing only the report metric does not change the build calculation
 	-- inputs.  Keep the existing output revision so CalcsTab can reuse scalar
 	-- candidate results from the preceding report.  A real build change may
 	-- already have set buildFlag; leave that flag untouched so OnFrame still
 	-- rebuilds the normal output before starting the report.
-	self.build.calcsTab.powerBuildFlag = true
-	self.build.calcsTab.powerStat = powerStat
-	self.controls.powerReportList:SetReport(powerStat, nil)
+	local tab = self.build.calcsTab
+	if tab.powerStat ~= powerStat then
+		tab.fullDPSPathsRequested = nil
+	end
+	tab.powerBuildFlag = true
+	tab.powerStat = powerStat
+	if keepReport then
+		self.controls.powerReportList.label = "Expanding Power Report..."
+	else
+		self.controls.powerReportList:SetReport(powerStat, nil, nil, not (powerStat and powerStat.requiresFullDPS))
+		self.powerReportRevision = nil
+	end
 	-- Remove old toast and clear dismissed state so toast can show for new power report
 	if self.powerBuilderToastId then
 		ToastNotification:ClearDismissed(self.powerBuilderToastId)
 		ToastNotification:Remove(self.powerBuilderToastId, true)
 		self.powerBuilderToastId = nil
+	end
+end
+
+function TreeTabClass:RequestPowerReportPaths()
+	local tab = self.build.calcsTab
+	if tab.powerStat and tab.powerStat.requiresFullDPS and not tab.fullDPSPathsRequested then
+		tab.fullDPSPathsRequested = true
+		if tab.deferredPowerPaths and not tab.powerBuildFlag and not self.build.buildFlag then
+			tab.powerBuilder = coroutine.create(tab.deferredPowerPaths)
+			tab.deferredPowerPaths = nil
+		else
+			tab.powerBuildFlag = true
+		end
+		self.controls.powerReportList.label = "Calculating Per Point..."
 	end
 end
 

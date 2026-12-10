@@ -46,21 +46,40 @@ function PowerReportListClass:PowerReportListControl(anchor, rect, nodeSelectCal
 	return self
 end
 
-function PowerReportListClass:SetReport(stat, report, formatPower)
+function PowerReportListClass:SetReport(stat, report, formatPower, pathScoresReady)
+	if self.reportStat ~= stat then
+		self.pathPowerSortRequested = false
+		self.reportStat = stat
+	end
+	self.pathScoresReady = pathScoresReady ~= false
+	self.colList[5].label = self.pathScoresReady and "Per Point" or "Calc. Per Point"
 	self.powerColumn.label = stat and stat.label or ""
 	self.originalList = report or {}
 	self.formatPower = formatPower
 
 	if stat and stat.stat then
 		self.label = report and "Click to focus node on tree" or "Building Tree..."
+		if report and not self.pathScoresReady then
+			self.label = "Click Calc. Per Point to calculate paths"
+		end
 	else
 		self.label = "^7\""..self.powerColumn.label.."\" not supported.  Select a specific stat from the dropdown."
 	end
 
 	self:ReList()
+	if self.pathScoresReady and self.pathPowerSortRequested then
+		self:ReSort(5)
+	end
 end
 
 function PowerReportListClass:ReSort(colIndex)
+	self.pathPowerSortRequested = colIndex == 5
+	if self.pathPowerSortRequested and self.pathScoresReady == false then
+		if self.requestPathPower then
+			self.requestPathPower()
+		end
+		return
+	end
 	-- Reverse power sort for allocated because it uses negative numbers
 	local compare = self.allocated and 
 		function(a, b) return a < b end
@@ -137,6 +156,9 @@ function PowerReportListClass:GetRowValue(column, index, report)
 		report.powerStr = report.powerStr or (self.formatPower and self.formatPower(report.power))
 		return report.powerStr or ""
 	elseif column == 5 then
+		if self.pathScoresReady == false then
+			return "--"
+		end
 		report.pathPowerStr = report.pathPowerStr or (self.formatPower and self.formatPower(report.pathPower))
 		return report.pathPowerStr or ""
 	end

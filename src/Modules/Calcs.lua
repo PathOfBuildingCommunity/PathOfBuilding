@@ -229,7 +229,9 @@ function calcs.getFullDPSPowerCalculator(build, calculate)
 			preparedEnv = env,
 			cachedPlayerDB = cachedPlayerDB, cachedEnemyDB = cachedEnemyDB, cachedMinionDB = cachedMinionDB,
 		})
-		return { FullDPS = fullDPS.combinedDPS }
+		-- The report can retain this scalar within the same build revision.
+		-- Source-dependent candidates above run the ordinary calculator instead.
+		return { FullDPS = fullDPS.combinedDPS }, true
 	end
 end
 
