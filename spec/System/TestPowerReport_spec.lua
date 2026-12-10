@@ -103,19 +103,22 @@ describe("Power report calculator options", function()
 		local state = {
 			fullDPSCalls = 0,
 			performSkipEHP = { },
+			performStopAfterPlayerLife = { },
 		}
 		calcs.calcFullDPS = function()
 			state.fullDPSCalls = state.fullDPSCalls + 1
 			return { skills = { { } }, combinedDPS = 1, TotalDotDPS = 0 }
 		end
-		calcs.perform = function(env, skipEHP)
+		calcs.perform = function(env, skipEHP, stopAfterPlayerLife)
 			table.insert(state.performSkipEHP, skipEHP == nil and "nil" or skipEHP)
-			return originalPerform(env, skipEHP)
+			table.insert(state.performStopAfterPlayerLife, stopAfterPlayerLife == true and true or "nil")
+			return originalPerform(env, skipEHP, stopAfterPlayerLife)
 		end
 
 		local calcFunc = calcs.getMiscCalculator(build)
 		state.fullDPSCalls = 0
 		state.performSkipEHP = { }
+		state.performStopAfterPlayerLife = { }
 		return calcFunc, state
 	end
 
@@ -125,16 +128,21 @@ describe("Power report calculator options", function()
 
 		calcFunc({ }, nil, { skipEHP = true, skipFullDPS = true })
 		assert.are.same({ true }, state.performSkipEHP)
+		assert.are.same({ "nil" }, state.performStopAfterPlayerLife)
 		assert.are.equal(0, state.fullDPSCalls)
 
 		state.performSkipEHP = { }
+		state.performStopAfterPlayerLife = { }
 		calcFunc({ }, true, { skipEHP = true, skipFullDPS = false })
 		assert.are.same({ true }, state.performSkipEHP)
+		assert.are.same({ "nil" }, state.performStopAfterPlayerLife)
 		assert.are.equal(1, state.fullDPSCalls)
 
 		state.performSkipEHP = { }
+		state.performStopAfterPlayerLife = { }
 		calcFunc({ }, false, { skipEHP = false, skipFullDPS = true })
 		assert.are.same({ false }, state.performSkipEHP)
+		assert.are.same({ "nil" }, state.performStopAfterPlayerLife)
 		assert.are.equal(1, state.fullDPSCalls)
 	end)
 
@@ -144,6 +152,7 @@ describe("Power report calculator options", function()
 
 		calcFunc({ }, false)
 		assert.are.same({ "nil" }, state.performSkipEHP)
+		assert.are.same({ "nil" }, state.performStopAfterPlayerLife)
 		assert.are.equal(1, state.fullDPSCalls)
 	end)
 
@@ -167,6 +176,7 @@ describe("Power report calculator options", function()
 			local optimizedOutput = calcFunc(override, useFullDPS, {
 				skipEHP = not powerStat.requiresEHP,
 				skipFullDPS = not useFullDPS,
+				stopAfterPlayerLife = stat == "Life",
 			})
 			assert.are.near(
 				data.powerStatList.GetFromOutput(legacyOutput, powerStat),
@@ -181,6 +191,30 @@ describe("Power report calculator options", function()
 		local optimizedOffence, optimizedDefence = build.calcsTab:CalculateCombinedOffDefStat(optimizedOutput, calcBase)
 		assert.are.near(legacyOffence, optimizedOffence, 10 ^ -9)
 		assert.are.near(legacyDefence, optimizedDefence, 10 ^ -9)
+	end)
+
+	it("stops only the top-level player-Life candidate before cache publication", function()
+		local originalCacheData = cacheData
+		local cacheCalls = 0
+		cacheData = function(...)
+			cacheCalls = cacheCalls + 1
+			return originalCacheData(...)
+		end
+		local ok, err = pcall(function()
+			local calcFunc = calcs.getMiscCalculator(build)
+			cacheCalls = 0
+			local shortened = calcFunc({ }, false, {
+				skipEHP = true,
+				skipFullDPS = true,
+				stopAfterPlayerLife = true,
+			})
+			assert.are.equal(0, cacheCalls)
+			cacheCalls = 0
+			local full = calcFunc({ }, false, { skipEHP = true, skipFullDPS = true })
+			assert.are.equal(full.Life, shortened.Life, string.format("shortened=%s full=%s", tostring(shortened.Life), tostring(full.Life)))
+		end)
+		cacheData = originalCacheData
+		assert.is_true(ok, tostring(err))
 	end)
 end)
 
@@ -221,7 +255,7 @@ describe("PowerBuilder calculation options", function()
 			assert.is_true(callCount > 0)
 		end
 
-		runPowerBuilder(findPowerStat("Life"), { skipEHP = true, skipFullDPS = true })
+		runPowerBuilder(findPowerStat("Life"), { skipEHP = true, skipFullDPS = true, stopAfterPlayerLife = true })
 		runPowerBuilder(findPowerStat("FullDPS"), { skipEHP = true, skipFullDPS = false })
 		runPowerBuilder(findPowerStat("TotalEHP"), { skipEHP = false, skipFullDPS = true })
 		runPowerBuilder(findPowerStat("MinionTotalEHP"), { skipEHP = false, skipFullDPS = true })

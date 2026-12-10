@@ -87,6 +87,7 @@ end
 ---@field queryObserver table? Private execution-scoped modifier observer.
 ---@field skipEHP boolean? Skip effective hit pool and maximum hit estimations.
 ---@field skipFullDPS boolean? Skip the Full DPS roll-up.
+---@field stopAfterPlayerLife boolean? Stop a top-level player-Life candidate once its pool is final.
 
 -- Get calculator for other changes (adding/removing nodes, items, gems, etc)
 ---@param build Build
@@ -110,7 +111,10 @@ function calcs.getMiscCalculator(build)
 		local env, cachedPlayerDB, cachedEnemyDB, cachedMinionDB = calcs.initEnv(build, "CALCULATOR", override, specEnv, options and options.queryObserver)
 		-- Trigger-source calculations shared by this override's main and Full DPS passes
 		env.triggerSourceCache = { }
-		calcs.perform(env, options and options.skipEHP)
+		-- A Life report only needs the player's pool. Keep this opt-in to the
+		-- top-level candidate: nested skill calculations must remain complete.
+		local stopAfterPlayerLife = options and options.stopAfterPlayerLife and not calculateFullDPS
+		calcs.perform(env, options and options.skipEHP, stopAfterPlayerLife)
 		if calculateFullDPS then
 			local mainUUID = cacheSkillUUID(env.player.mainSkill, env)
 			local mainEntry = GlobalCache.cachedData["CALCULATOR"][mainUUID]

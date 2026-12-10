@@ -1306,7 +1306,7 @@ end
 -- 8. Processes buffs and debuffs
 -- 9. Processes charges and misc buffs (doActorCharges, doActorMisc)
 -- 10. Calculates defence and offence stats (calcs.defence, calcs.offence)
-function calcs.perform(env, skipEHP)
+function calcs.perform(env, skipEHP, stopAfterPlayerLife)
 	local modDB = env.modDB
 	local enemyDB = env.enemyDB
 
@@ -2019,6 +2019,14 @@ function calcs.perform(env, skipEHP)
 	-- Calculate attributes and life/mana pools
 	doActorAttribsConditions(env, env.player)
 	doActorLifeMana(env.player)
+	-- Life is final for a normal player pool at this point. The overcapped
+	-- lightning-resistance mechanic recalculates the pool later, so let that
+	-- path reach its late pass before stopping. This flag is only set for the
+	-- top-level player-Life report candidate; incomplete output must not be
+	-- published through cacheData below.
+	if stopAfterPlayerLife and not modDB:Flag(nil, "ManaIncreasedByOvercappedLightningRes") then
+		return
+	end
 	if env.minion then
 		if env.minion.hostile then
 			for _, value in ipairs(env.modDB:Tabulate(nil, nil, "EnemyModifier")) do
@@ -3509,6 +3517,9 @@ function calcs.perform(env, skipEHP)
 		-- Set the life/mana reservations again as we now have increased mana from overcapped lightning resistance
 		doActorLifeMana(env.player)
 		doActorLifeManaReservation(env.player, true)
+	end
+	if stopAfterPlayerLife then
+		return
 	end
 
 	if modDB:Flag(env.player.mainSkill.skillCfg, "Condition:CanInflictHallowingFlame") then

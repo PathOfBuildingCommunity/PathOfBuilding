@@ -518,6 +518,7 @@ function CalcsTabClass:PowerBuilder(disableRelevance)
 	local calcOptions = {
 		skipEHP = not (self.powerStat and self.powerStat.requiresEHP),
 		skipFullDPS = not useFullDPS,
+		stopAfterPlayerLife = self.powerStat and self.powerStat.stat == "Life" or nil,
 	}
 	local calcFunc, calcBase = self:GetMiscCalculator()
 	local relevance
