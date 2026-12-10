@@ -497,7 +497,7 @@ local function nodePowerCacheKey(node, radiusNodes)
 		or (node.type ~= "Normal" and node.type ~= "Notable" and node.type ~= "Mastery") then
 		return node
 	end
-	local key = { node.alloc and "remove" or "add", node.type, node.type == "Mastery" and node.name or "" }
+	local key = { node.alloc and "remove" or "add", node.type, node.ascendancyName or "", node.type == "Mastery" and node.name or "" }
 	for _, mod in ipairs(node.modList) do
 		-- Granted skills and other structured effects can depend on their source node.
 		if mod.type == "LIST" then
