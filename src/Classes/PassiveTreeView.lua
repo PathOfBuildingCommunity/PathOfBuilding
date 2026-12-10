@@ -17,7 +17,6 @@ local b_rshift = bit.rshift
 local JEWEL_RADIUS_TINT_NEUTRAL = { 1, 1, 1, 0.7 }
 local JEWEL_RADIUS_TINT_PRIMARY_ONLY = { 1, 0, 0, 0.7 }
 local JEWEL_RADIUS_TINT_COMPARE_ONLY = { 0, 1, 0, 0.7 }
-local POWER_INPUT_GRACE_MS = 200
 
 local gemTooltip = require("Classes.GemTooltip")
 
@@ -82,7 +81,6 @@ function PassiveTreeViewClass:PassiveTreeView()
 	self.searchStrResults = {}
 	self.showStatDifferences = true
 	self.hoverNode = nil
-	self.powerInputUntil = 0
 	return self
 end
 
@@ -206,19 +204,6 @@ end
 function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 	local spec = build.spec
 	local tree = spec.tree
-	local now = GetTime()
-	-- Keep the short interactive slice alive after wheel/click events so the
-	-- next input can arrive before the report switches back to its idle budget.
-	-- Hovering does not enqueue input events and therefore never refreshes this
-	-- deadline.
-	for _, event in ipairs(inputEvents) do
-		if event.key == "LEFTBUTTON" or event.key == "RIGHTBUTTON" or
-			event.key == "WHEELUP" or event.key == "WHEELDOWN" then
-			self.powerInputUntil = now + POWER_INPUT_GRACE_MS
-			break
-		end
-	end
-
 	local cursorX, cursorY = GetCursorPos()
 	local mOver = cursorX >= viewPort.x and cursorX < viewPort.x + viewPort.width and cursorY >= viewPort.y and cursorY < viewPort.y + viewPort.height
 	
@@ -820,8 +805,7 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 
 	if self.showHeatMap then
 		-- Build the power numbers if needed
-		local inputActive = self.dragging or #inputEvents > 0 or self.powerInputUntil > GetTime()
-		build.calcsTab:BuildPower(inputActive)
+		build.calcsTab:BuildPower(self.dragging or #inputEvents > 0)
 		self.heatMapStat = build.calcsTab.powerStat
 	end
 

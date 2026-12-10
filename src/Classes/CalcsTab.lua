@@ -10,6 +10,7 @@ local m_max = math.max
 local m_floor = math.floor
 
 local POWER_METRIC_CACHE_MAX_ENTRIES = 10000
+local POWER_INPUT_GRACE_MS = 200
 local hitDPS = { stat = "TotalDPS" }
 
 local buffModeDropList = {
@@ -481,7 +482,6 @@ end
 -- Controls the coroutine that calculates node power
 ---@param inputActive boolean? True while the passive tree is being interacted with.
 function CalcsTabClass:BuildPower(inputActive)
-	self.build.powerBuilderInputActive = inputActive == true
 	if self.powerBuildFlag then
 		self.powerBuildFlag = false
 		self.powerMax = nil
@@ -492,6 +492,11 @@ function CalcsTabClass:BuildPower(inputActive)
 		end)
 	end
 	if self.powerBuilder then
+		local now = GetTime()
+		if inputActive then
+			self.powerInputUntil = now + POWER_INPUT_GRACE_MS
+		end
+		self.powerTimeBudget = self.powerInputUntil and now < self.powerInputUntil and 8 or 100
 		local generation = self.powerBuilderGeneration
 		local res, errMsg = coroutine.resume(self.powerBuilder, self)
 		if launch.devMode and not res then
@@ -691,8 +696,7 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration)
 	local nodeIndex = 0
 	local total = 0
 	local function yieldForPowerBudget()
-		if coroutine.running() and GetTime() - start >
-			(self.build.powerBuilderInputActive and 8 or 100) then
+		if coroutine.running() and GetTime() - start > (self.powerTimeBudget or 100) then
 			if self.build.powerBuilderProgressCallback then
 				self.build.powerBuilderProgressCallback(m_floor(nodeIndex/total*100))
 			end
