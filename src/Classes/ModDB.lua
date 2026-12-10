@@ -193,7 +193,7 @@ function ModDBClass:MoreInternal(context, cfg, flags, keywordFlags, source, ...)
 		if modPrecision then
 			local power = 10 ^ modPrecision
 			result = math.floor(result * modResult * power) / power
-		else
+		elseif modResult ~= 1 then
 			result = result * round(modResult, 2)
 		end
 	end

@@ -213,6 +213,23 @@ function new(className, extraArg)
 	return object
 end
 
+-- Calculation-local modifier stores have a single known base constructor.
+-- These objects use their usual methods without a per-instance parent proxy.
+function makeCalcModStoreFactory(className)
+	local class = getClass(className)
+	local initialize = getClass("ModStore").ModStore
+	local isDB = className == "ModDB"
+	return function(parent, queryObserver)
+		local store = setmetatable({ }, class)
+		store.Object = store
+		initialize(store, parent, queryObserver)
+		if isDB then
+			store.mods = { }
+		end
+		return store
+	end
+end
+
 function codePointToUTF8(codePoint)
 	if codePoint >= 0xD800 and codePoint <= 0xDFFF then
 		return "?"

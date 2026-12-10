@@ -1317,9 +1317,9 @@ function calcs.perform(env, skipEHP, stopAfterPlayerStat)
 	-- Build minion skills and find the active Guardian.
 	local guardian
 	for _, activeSkill in ipairs(env.player.activeSkillList) do
-		activeSkill.skillModList = new("ModList"):ModList(activeSkill.baseSkillModList)
+		activeSkill.skillModList = calcs.createModList(activeSkill.baseSkillModList)
 		if activeSkill.minion then
-			activeSkill.minion.modDB = new("ModDB"):ModDB(nil, env.queryObserver)
+			activeSkill.minion.modDB = calcs.createModDB(nil, env.queryObserver)
 			activeSkill.minion.modDB.actor = activeSkill.minion
 			calcs.createMinionSkills(env, activeSkill)
 			activeSkill.skillPartName = activeSkill.minion.mainSkill.activeEffect.grantedEffect.name

@@ -225,13 +225,13 @@ end
 
 -- Temporary stores must observe absent queries without acquiring a semantic parent.
 function calcs.newModList(env)
-	return new("ModList"):ModList(nil, env.queryObserver)
+	return calcs.createModList(nil, env.queryObserver)
 end
 
 -- Persistent item lists are read through a local view during observation only.
 function calcs.observedModList(env, modList)
 	if env.queryObserver then
-		return new("ModList"):ModList(modList, env.queryObserver)
+		return calcs.createModList(modList, env.queryObserver)
 	end
 	return modList
 end
@@ -589,7 +589,6 @@ end
 ---@return ModDB? cachedEnemyDB
 ---@return ModDB? cachedMinionDB
 function calcs.initEnv(build, mode, override, specEnv, queryObserver)
-	ClearMatchKeywordFlagsCache()
 	-- accelerator variables
 	local cachedPlayerDB = specEnv and specEnv.cachedPlayerDB or nil
 	local cachedEnemyDB = specEnv and specEnv.cachedEnemyDB or nil
@@ -619,11 +618,11 @@ function calcs.initEnv(build, mode, override, specEnv, queryObserver)
 		env.override = override
 		env.classId = env.spec.curClassId
 
-		modDB = new("ModDB"):ModDB(nil, env.queryObserver)
+		modDB = calcs.createModDB(nil, env.queryObserver)
 		env.modDB = modDB
-		enemyDB = new("ModDB"):ModDB(nil, env.queryObserver)
+		enemyDB = calcs.createModDB(nil, env.queryObserver)
 		env.enemyDB = enemyDB
-		env.itemModDB = new("ModDB"):ModDB(nil, env.queryObserver)
+		env.itemModDB = calcs.createModDB(nil, env.queryObserver)
 
 		env.enemyLevel = build.configTab.enemyLevel or m_min(data.misc.MaxEnemyLevel, build.characterLevel)
 
@@ -1084,7 +1083,7 @@ function calcs.initEnv(build, mode, override, specEnv, queryObserver)
 		-- Wickerman slots follow ordinary equipment. Collect their bonus modifiers
 		-- before scaling gloves/boots so the result does not depend on slot order.
 		-- Glove/boot bonus scaling must include Custom Modifiers and Wickerman items as well as passive nodes.
-		local equipmentBonusModDB = new("ModDB"):ModDB(env.initialNodeModDB, env.queryObserver)
+		local equipmentBonusModDB = calcs.createModDB(env.initialNodeModDB, env.queryObserver)
 		equipmentBonusModDB:AddList(build.configTab.modList)
 		for _, item in pairs(items) do
 			if item.type == "Viscera" then
