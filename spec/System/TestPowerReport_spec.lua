@@ -193,6 +193,21 @@ describe("Power report calculator options", function()
 		assert.are.near(legacyDefence, optimizedDefence, 10 ^ -9)
 	end)
 
+	it("keeps the late pool calculation for overcapped resistance and aura inputs", function()
+		build.skillsTab:PasteSocketGroup("Purity of Lightning 20/0  1")
+		local mods = build.configTab.modList
+		mods:NewMod("LightningResist", "BASE", 200, "Test")
+		mods:NewMod("ManaIncreasedByOvercappedLightningRes", "FLAG", true, "Test")
+		mods:NewMod("Mana", "INC", 2, "Test", { type = "PerStat", stat = "LightningResistOverCap" })
+		mods:NewMod("Life", "BASE", 1, "Test", { type = "PerStat", stat = "Mana", div = 10 })
+		build.calcsTab:BuildOutput()
+		local calc = build.calcsTab:GetMiscCalculator()
+		local complete = calc({ }, false, { skipFullDPS = true })
+		local life = calc({ }, false, { skipEHP = true, skipFullDPS = true, stopAfterPlayerStat = "Life" })
+		assert.are.equal(complete.Mana, life.Mana)
+		assert.are.equal(complete.Life, life.Life)
+	end)
+
 	it("stops only the top-level player-Life candidate before cache publication", function()
 		local originalCacheData = cacheData
 		local cacheCalls = 0

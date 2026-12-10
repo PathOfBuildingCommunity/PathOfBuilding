@@ -2024,7 +2024,7 @@ function calcs.perform(env, skipEHP, stopAfterPlayerStat)
 	-- path reach its late pass before stopping. This flag is only set for the
 	-- top-level player-Life report candidate; incomplete output must not be
 	-- published through cacheData below.
-	if stopAfterPlayerStat == "Life" and not modDB:Flag(nil, "ManaIncreasedByOvercappedLightningRes") then
+	if stopAfterPlayerStat == "Life" and not modDB:HasMod("FLAG", nil, "ManaIncreasedByOvercappedLightningRes") then
 		return
 	end
 	if env.minion then
