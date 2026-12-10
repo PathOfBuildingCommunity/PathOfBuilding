@@ -11,6 +11,7 @@ local m_floor = math.floor
 
 local POWER_METRIC_CACHE_MAX_ENTRIES = 10000
 local POWER_INPUT_GRACE_MS = 200
+local FULL_POWER_REPORT_GC_PAUSE = 240
 local hitDPS = { stat = "TotalDPS" }
 
 local buffModeDropList = {
@@ -504,7 +505,16 @@ function CalcsTabClass:BuildPower(inputActive)
 			and self.nodePowerMaxDepth and self.nodePowerMaxDepth <= 3
 		self.powerTimeBudget = self.powerInputUntil and now < self.powerInputUntil and 8 or (nearbyPreview and 12 or 100)
 		local generation = self.powerBuilderGeneration
+		local previousGCPause
+		if self.powerStat and self.powerStat.requiresFullDPS and not self.nodePowerMaxDepth then
+			-- Start collecting temporary candidate data before the normal fourfold heap growth.
+			previousGCPause = collectgarbage("setpause", FULL_POWER_REPORT_GC_PAUSE)
+			collectgarbage("step", 0)
+		end
 		local res, errMsg = coroutine.resume(self.powerBuilder, self)
+		if previousGCPause then
+			collectgarbage("setpause", previousGCPause)
+		end
 		if launch.devMode and not res then
 			error(errMsg)
 		end

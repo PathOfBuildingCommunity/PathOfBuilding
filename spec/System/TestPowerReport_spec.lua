@@ -870,6 +870,30 @@ describe("Power report relevance", function()
 end)
 
 describe("Full DPS passive comparisons", function()
+	it("restores the collector pause when an All report yields and completes", function()
+		newBuild()
+		local tab = build.calcsTab
+		tab.powerStat = { requiresFullDPS = true }
+		tab.nodePowerMaxDepth = nil
+		tab.powerBuildFlag = false
+		build.powerBuilderCallback = nil
+		tab.powerBuilder = coroutine.create(function()
+			coroutine.yield()
+		end)
+
+		local defaultPause = collectgarbage("setpause", 317)
+		local ok, err = pcall(function()
+			tab:BuildPower()
+			assert.is_not_nil(tab.powerBuilder)
+			assert.are.equal(317, collectgarbage("setpause", 317))
+			tab:BuildPower()
+			assert.is_nil(tab.powerBuilder)
+			assert.are.equal(317, collectgarbage("setpause", 317))
+		end)
+		collectgarbage("setpause", defaultPause)
+		assert(ok, err)
+	end)
+
 	it("keeps configured Impale stacks intact across passive candidates", function()
 		newBuild()
 		build.skillsTab:PasteSocketGroup("Fireball 20/0  1")
