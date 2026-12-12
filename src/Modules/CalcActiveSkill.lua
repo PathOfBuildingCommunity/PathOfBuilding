@@ -525,7 +525,7 @@ function calcs.buildActiveSkillModList(env, activeSkill)
 	end
 
 	-- Initialise skill modifier list
-	local skillModList = new("ModList"):ModList(activeSkill.actor.modDB, env.queryObserver)
+	local skillModList = calcs.createModList(activeSkill.actor.modDB, env.queryObserver)
 	activeSkill.skillModList = skillModList
 	activeSkill.baseSkillModList = skillModList
 	

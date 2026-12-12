@@ -870,6 +870,81 @@ describe("Power report relevance", function()
 end)
 
 describe("Full DPS passive comparisons", function()
+	it("keeps a report's base modifiers isolated across candidates and revisions", function()
+		newBuild()
+		runCallback("OnFrame")
+		local calcs = build.calcsTab.calcs
+		local setup = { skipBaseSnapshot = true, reuseBase = true }
+		local function candidate()
+			return calcs.initEnv(build, "CALCULATOR", { }, setup)
+		end
+		local first = candidate()
+		local base = setup.base
+		assert.is_not_nil(base)
+		local life = first.modDB.mods.Life[1]
+		local accuracy = first.enemyDB.mods.Accuracy[1]
+		first.modDB.mods.Life[1] = nil
+		first.enemyDB.mods.Accuracy[1] = nil
+		first.modDB.multipliers.Level = -1
+		first.enemyDB.conditions.Combat = false
+
+		local second = candidate()
+		assert.are.equal(base, setup.base)
+		assert.are.equal(life, second.modDB.mods.Life[1])
+		assert.are.equal(accuracy, second.enemyDB.mods.Accuracy[1])
+		assert.are.equal(build.characterLevel, second.modDB.multipliers.Level)
+		assert.is_true(second.enemyDB.conditions.Combat)
+
+		build.characterLevel = 42
+		build.outputRevision = build.outputRevision + 1
+		local changed = candidate()
+		assert.are_not.equal(base, setup.base)
+		assert.are.equal(42, changed.modDB.multipliers.Level)
+	end)
+
+	it("keeps dynamic divisor modifiers out of the report template", function()
+		newBuild()
+		runCallback("OnFrame")
+		build.configTab.modList:NewMod("Life", "BASE", 10, "Config", { type = "Multiplier", var = "Level", divVar = "Level" })
+		local setup = { skipBaseSnapshot = true, reuseBase = true }
+		build.calcsTab.calcs.initEnv(build, "CALCULATOR", { }, setup)
+		assert.is_nil(setup.base)
+		assert.is_false(setup.reuseBase)
+	end)
+
+	it("resets between independent Full DPS contributors and leaves the final result private", function()
+		newBuild()
+		build.skillsTab:PasteSocketGroup("Fireball 20/0  1")
+		build.skillsTab:PasteSocketGroup("Arc 20/0  1")
+		for _, group in ipairs(build.skillsTab.socketGroupList) do
+			group.includeInFullDPS = true
+		end
+		build.mainSocketGroup = 1
+		build.buildFlag = true
+		runCallback("OnFrame")
+		local tab = build.calcsTab
+		local calcs = tab.calcs
+		local ordinary = tab:GetMiscCalculator()
+		local report = calcs.getFullDPSPowerCalculator(build, ordinary)
+		assert.are_not.equal(ordinary, report)
+		local expected = ordinary({ }, true).FullDPS
+		local id = cacheSkillUUID(tab.mainEnv.player.activeSkillList[2], tab.mainEnv)
+		local before = GlobalCache.cachedData.CALCULATOR[id]
+		local init, resets = calcs.initEnv, 0
+		calcs.initEnv = function(build, mode, override, setup, ...)
+			if setup and setup.env then
+				resets = resets + 1
+			end
+			return init(build, mode, override, setup, ...)
+		end
+		local ok, output = pcall(report, { }, true)
+		calcs.initEnv = init
+		assert(ok, output)
+		assert.are.equal(expected, output.FullDPS)
+		assert.are.equal(1, resets)
+		assert.are.equal(before, GlobalCache.cachedData.CALCULATOR[id])
+	end)
+
 	it("restores the collector pause when an All report yields and completes", function()
 		newBuild()
 		local tab = build.calcsTab

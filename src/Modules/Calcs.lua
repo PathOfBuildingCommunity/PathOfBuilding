@@ -85,6 +85,7 @@ end
 
 ---@class MiscCalculatorOptions
 ---@field queryObserver table? Private execution-scoped modifier observer.
+---@field reportSetup table? Base modifiers scoped to a single PowerBuilder run.
 ---@field skipEHP boolean? Skip effective hit pool and maximum hit estimations.
 ---@field skipFullDPS boolean? Skip the Full DPS roll-up.
 ---@field stopAfterPlayerStat 'Life'|'TotalEHP'|nil Return once the requested player stat is final.
@@ -107,7 +108,7 @@ function calcs.getMiscCalculator(build)
 	local withoutBaseSnapshot = { skipBaseSnapshot = true }
 	return function(override, useFullDPS, options)
 		local calculateFullDPS = usedFullDPS and not (options and options.skipFullDPS) and (useFullDPS ~= false or build.viewMode == "TREE")
-		local specEnv = not calculateFullDPS and withoutBaseSnapshot or nil
+		local specEnv = not calculateFullDPS and (options and options.reportSetup or withoutBaseSnapshot) or nil
 		local env, cachedPlayerDB, cachedEnemyDB, cachedMinionDB = calcs.initEnv(build, "CALCULATOR", override, specEnv, options and options.queryObserver)
 		-- Trigger-source calculations shared by this override's main and Full DPS passes
 		env.triggerSourceCache = { }
@@ -163,50 +164,34 @@ end
 
 -- The first Full DPS pass must calculate the selected skill before any other
 -- skill can read its output. Keep the ordinary pass for source-dependent skills.
-local function canSkipPowerReportMainSkill(env)
-	local foundMain = false
+local function lastIndependentPowerSkill(env)
+	local lastContributor
 	for _, skill in ipairs(env.player.activeSkillList) do
 		if skill.socketGroup and skill.socketGroup.includeInFullDPS then
 			local _, enabled = getActiveSkillCount(skill)
 			if enabled then
-				if not foundMain then
-					if skill ~= env.player.mainSkill then
-						return false
-					end
-					foundMain = true
+				if not lastContributor and skill ~= env.player.mainSkill then
+					return false
 				end
+				lastContributor = skill
 				if skill.minion or skill.triggeredBy or isTriggered(skill) or skill.activeEffect.grantedEffect.fromItem then
 					return false
 				end
 			end
 		end
 	end
-	return foundMain
-end
-
-local function hasDynamicDivisor(db)
-	if db then
-		for _, mods in pairs(db.mods) do
-			for _, mod in ipairs(mods) do
-				for _, tag in ipairs(mod) do
-					if tag.divVar then
-						return true
-					end
-				end
-			end
-		end
-	end
+	return lastContributor
 end
 
 function calcs.getFullDPSPowerCalculator(build, calculate)
 	local initialEnv, player, enemy, minion = calcs.initEnv(build, "CALCULATOR")
-	if not canSkipPowerReportMainSkill(initialEnv) then
+	if not lastIndependentPowerSkill(initialEnv) then
 		return calculate
 	end
 	-- specCopy gives each candidate its own modifier buckets. It shares the
 	-- mod records, so use fresh inputs when EvalMod can write a dynamic divisor.
 	local template
-	if not (hasDynamicDivisor(player) or hasDynamicDivisor(enemy) or hasDynamicDivisor(minion)) then
+	if calcs.canShareBaseMods(player, enemy, minion) then
 		template = { modDB = player, enemyDB = enemy, minion = minion and { modDB = minion } }
 	end
 	return function(override, useFullDPS, options)
@@ -222,11 +207,12 @@ function calcs.getFullDPSPowerCalculator(build, calculate)
 		end
 		local env, cachedPlayerDB, cachedEnemyDB, cachedMinionDB = calcs.initEnv(build, "CALCULATOR", override, specEnv)
 		-- A passive change may alter which skills contribute.
-		if not canSkipPowerReportMainSkill(env) then
+		local lastSkill = lastIndependentPowerSkill(env)
+		if not lastSkill then
 			return calculate(override, useFullDPS, options)
 		end
 		local fullDPS = calcs.calcFullDPS(build, "CALCULATOR", override, {
-			preparedEnv = env,
+			preparedEnv = env, lastPowerSkill = lastSkill,
 			cachedPlayerDB = cachedPlayerDB, cachedEnemyDB = cachedEnemyDB, cachedMinionDB = cachedMinionDB,
 		})
 		-- The report can retain this scalar within the same build revision.
@@ -285,7 +271,8 @@ function calcs.calcFullDPS(build, mode, override, specEnv, queryObserver)
 			local activeSkillCount, enabled = getActiveSkillCount(activeSkill)
 			if enabled then
 				fullEnv.player.mainSkill = activeSkill
-				calcs.perform(fullEnv, true)
+				local lastPowerSkill = specEnv and specEnv.lastPowerSkill == activeSkill
+				calcs.perform(fullEnv, true, lastPowerSkill and "FullDPS" or nil)
 				usedEnv = fullEnv
 				local minionName = nil
 				if activeSkill.minion or usedEnv.minion then
@@ -405,6 +392,11 @@ function calcs.calcFullDPS(build, mode, override, specEnv, queryObserver)
 					fullDPS.cullingMulti = usedEnv.player.output.CullMultiplier
 				end
 
+				-- This private report candidate cannot feed another skill. Its final
+				-- pass is never published, so there is no environment to reset.
+				if lastPowerSkill then
+					break
+				end
 				-- Re-Build env calculator for new run
 				local accelerationTbl = {
 					nodeAlloc = true,
@@ -510,14 +502,14 @@ end
 -- A cost warning does not need a second damage calculation or a retained
 -- environment. Use the already reconciled socket groups without replacing
 -- MAIN's display lists. Nested trigger sources still require complete results.
-local function getSkillCosts(env, skill, index)
+local function getSkillCosts(env, skill, index, setup)
 	local uuid = cacheSkillUUID(skill, env)
 	local cached = GlobalCache.cachedData[env.mode][uuid]
 	if cached then
 		return cached.Env.player.output, cached.Env.player.mainSkill.skillData
 	end
 
-	local probe = calcs.initEnv(env.build, "CALCULATOR", env.override, { skipBaseSnapshot = true })
+	local probe = calcs.initEnv(env.build, "CALCULATOR", env.override, setup)
 	local target = probe.player.activeSkillList[index]
 	if not target or cacheSkillUUID(target, probe) ~= uuid then
 		-- Fall back to the full UUID search if the groups changed during setup.
@@ -551,8 +543,9 @@ function calcs.buildOutput(build, mode)
 	env.player.output.FullDotDPS = fullDPS.TotalDotDPS
 
 	if mode == "MAIN" then
+		local setup = { skipBaseSnapshot = true, reuseBase = true }
 		for index, skill in ipairs(env.player.activeSkillList) do
-			local costs, skillData = getSkillCosts(env, skill, index)
+			local costs, skillData = getSkillCosts(env, skill, index, setup)
 			if costs then
 				output.EnergyShieldProtectsMana = env.modDB:Flag(nil, "EnergyShieldProtectsMana")
 				for pool, costResource in pairs({["LifeUnreserved"] = "LifeCost", ["ManaUnreserved"] = "ManaCost", ["Rage"] = "RageCost", ["EnergyShield"] = "ESCost"}) do

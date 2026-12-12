@@ -134,6 +134,26 @@ function calcs.initModDB(env, modDB)
 	modDB.conditions["Effective"] = env.mode_effective
 end
 
+local function hasDynamicDivisor(db)
+	if db then
+		for _, mods in pairs(db.mods) do
+			for _, mod in ipairs(mods) do
+				for _, tag in ipairs(mod) do
+					if tag.divVar then
+						return true
+					end
+				end
+			end
+		end
+	end
+end
+
+-- Replacing a modifier changes its bucket. Dynamic divisors also write into
+-- individual tags, which cannot be shared between successive candidates.
+function calcs.canShareBaseMods(player, enemy, minion)
+	return not (hasDynamicDivisor(player) or hasDynamicDivisor(enemy) or hasDynamicDivisor(minion))
+end
+
 local allocationCountStats = {
 	allocatedNotableCount = "Multiplier:AllocatedNotable",
 	allocatedKeystoneCount = "Multiplier:AllocatedKeystone",
@@ -703,7 +723,16 @@ function calcs.initEnv(build, mode, override, specEnv, queryObserver)
 	end
 	classStats = env.spec.tree.characterData and env.spec.tree.characterData[env.classId] or env.spec.tree.classes[env.classId]
 
-	if not cachedPlayerDB then
+	-- A batch of single-pass calculations starts from identical base stats.
+	-- Keep the usual flat lookup order and give each actor independent buckets,
+	-- multipliers and conditions. Full DPS uses a separate parent-based setup.
+	local reuseBase = specEnv and specEnv.reuseBase and not queryObserver
+		and env.spec == build.spec and mode == "CALCULATOR"
+	local base = reuseBase and specEnv.base
+	if base and base.build == build and base.revision == build.outputRevision and base.spec == env.spec then
+		mergeDB(modDB, base.player)
+		mergeDB(enemyDB, base.enemy)
+	elseif not cachedPlayerDB then
 		-- Initialise modifier database with base values
 		for _, stat in pairs({"Str","Dex","Int"}) do
 			modDB:NewMod(stat, "BASE", classStats["base_"..stat:lower()], "Base")
@@ -800,6 +829,14 @@ function calcs.initEnv(build, mode, override, specEnv, queryObserver)
 		-- Add mods from the party tab
 		env.enemyDB:AddList(build.partyTab.enemyModList)
 
+		if reuseBase then
+			if calcs.canShareBaseMods(modDB, enemyDB) then
+				local player, enemy = specCopy(env)
+				specEnv.base = { build = build, revision = build.outputRevision, spec = env.spec, player = player, enemy = enemy }
+			else
+				specEnv.reuseBase = false
+			end
+		end
 		if useBaseSnapshotAsParent or not (specEnv and specEnv.skipBaseSnapshot) then
 			cachedPlayerDB, cachedEnemyDB, cachedMinionDB = specCopy(env)
 		end

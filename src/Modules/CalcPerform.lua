@@ -4123,5 +4123,7 @@ function calcs.perform(env, skipEHP, stopAfterPlayerStat)
 		end
 	end
 
-	cacheData(cacheSkillUUID(env.player.mainSkill, env), env)
+	if stopAfterPlayerStat ~= "FullDPS" then
+		cacheData(cacheSkillUUID(env.player.mainSkill, env), env)
+	end
 end
