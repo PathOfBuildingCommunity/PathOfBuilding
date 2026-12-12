@@ -429,6 +429,31 @@ local function getDirectNodeScale(env, node)
 	return 1 + inc / 100
 end
 
+-- A report repeatedly scales the same allocated passives. Only share plain
+-- numeric records. Tags and nested values may be updated during evaluation.
+local function addScaledPassive(env, dest, node, scale)
+	local cache = env.reportCache
+	if not cache or scale == 1 or env.spec.allocNodes[node.id] ~= node then
+		dest:ScaleAddList(node.modList, scale)
+		return
+	end
+	cache.scaledPassives = cache.scaledPassives or { }
+	local scaled = cache.scaledPassives[node.modList]
+	if not scaled or scaled.scale ~= scale then
+		for _, mod in ipairs(node.modList) do
+			if mod[1] or type(mod.value) ~= "number" then
+				dest:ScaleAddList(node.modList, scale)
+				return
+			end
+		end
+		scaled = calcs.createModList()
+		scaled.scale = scale
+		scaled:ScaleAddList(node.modList, scale)
+		cache.scaledPassives[node.modList] = scaled
+	end
+	dest:AddList(scaled)
+end
+
 -- Build list of modifiers from the listed tree nodes
 function calcs.buildModListForNodeList(env, nodeList, finishJewels)
 	-- Initialise radius jewels
@@ -450,7 +475,7 @@ function calcs.buildModListForNodeList(env, nodeList, finishJewels)
 			-- Merge into the aggregate directly. Keep the node's list
 			-- independent and discard skills left over from previous calculations.
 			node.grantedSkills = wipeTable(node.grantedSkills)
-			modList:ScaleAddList(node.modList, scale)
+			addScaledPassive(env, modList, node, scale)
 		else
 			local nodeModList, explode = calcs.buildModListForNode(env, node, scratch)
 			t_insert(explodeSources, explode)
@@ -662,6 +687,66 @@ local function addBestSupport(supportEffect, appliedSupportList, mode)
 	end
 end
 
+-- Passive overrides can change which item occupies a slot. The sockets and
+-- enabled, non-generated gems of that item stay fixed within one report.
+local function countSocketedGems(env, slotName, item)
+	local cache = env.reportCache
+	if cache then
+		cache.sockets = cache.sockets or { }
+		local counts = cache.sockets[slotName]
+		if counts and counts.item == item then
+			return counts.filled, counts.colours, counts.active, counts.empty, counts.overflow
+		end
+	end
+	local empty = { R = 0, G = 0, B = 0, W = 0 }
+	local capacity = 0
+	local socketedGems = { }
+	-- Loop through socket groups to calculate number of socketed gems
+	for _, socketGroup in ipairs(env.build.skillsTab.socketGroupList) do
+		if not socketGroup.source and socketGroup.enabled and socketGroup.slot == slotName and socketGroup.gemList then
+			for _, gem in ipairs(socketGroup.gemList) do
+				if gem.gemData and gem.enabled then
+					t_insert(socketedGems, gem)
+				end
+			end
+		end
+	end
+	for i, socket in ipairs(item.sockets) do
+		-- Check socket color to ignore abyssal sockets
+		if socket.color == 'R' or socket.color == 'B' or socket.color == 'G' or socket.color == 'W' then
+			capacity = capacity + 1
+			-- loop through sockets indexes that are greater than number of socketed gems
+			if i > #socketedGems then
+				empty[socket.color] = empty[socket.color] + 1
+			end
+		end
+	end
+	local colours = { R = 0, G = 0, B = 0 }
+	local socketedSkillGems = 0
+	-- Only gems that fit in the item's sockets contribute to multipliers
+	local filled = math.min(capacity, #socketedGems)
+	for i = 1, filled do
+		local tags = socketedGems[i].gemData.tags
+		if tags and not tags.support then
+			socketedSkillGems = socketedSkillGems + 1
+		end
+		if tags and tags.strength then
+			colours.R = colours.R + 1
+		end
+		if tags and tags.dexterity then
+			colours.G = colours.G + 1
+		end
+		if tags and tags.intelligence then
+			colours.B = colours.B + 1
+		end
+	end
+	local overflow = #socketedGems > capacity
+	if cache then
+		cache.sockets[slotName] = { item = item, filled = filled, colours = colours, active = socketedSkillGems, empty = empty, overflow = overflow }
+	end
+	return filled, colours, socketedSkillGems, empty, overflow
+end
+
 ---@alias CalcEnvMode "MAIN"|"CALCS"|"EFFECTIVE"|"COMBAT"|"BUFFED"|"CALCULATOR"
 -- Initialise environment:
 -- 1. Initialises the player and enemy modifier databases
@@ -697,6 +782,24 @@ function calcs.initEnv(build, mode, override, specEnv, queryObserver)
 		---@class Env
 		---@field minion Actor?
 		env = { queryObserver = queryObserver }
+		-- A Power Report owns this cache for one traversal. Observed calculations
+		-- must still read every dependency, including those of a path prefix.
+		local cache = specEnv and specEnv.reportCache
+		if cache and not queryObserver and mode == "CALCULATOR" and (override.addNodes or override.removeNodes) then
+			for key in pairs(override) do
+				if key ~= "addNodes" and key ~= "removeNodes" then
+					cache = nil
+					break
+				end
+			end
+			if cache then
+				if cache.build ~= build or cache.spec ~= build.spec or cache.revision ~= build.outputRevision then
+					wipeTable(cache)
+					cache.build, cache.spec, cache.revision = build, build.spec, build.outputRevision
+				end
+				env.reportCache = cache
+			end
+		end
 		env.build = build
 		env.data = build.data
 		env.configInput = build.configTab.input
@@ -1495,60 +1598,19 @@ function calcs.initEnv(build, mode, override, specEnv, queryObserver)
 						local key = item.baseName:gsub(" ", "").."Equipped"
 						env.itemModDB.multipliers[key] = (env.itemModDB.multipliers[key] or 0) + 1
 					end
-					-- Calculate socket counts
-					local slotEmptySocketsCount = { R = 0, G = 0, B = 0, W = 0}	
-					local slotGemSocketsCount = 0
-					local socketedGems = { }
-					-- Loop through socket groups to calculate number of socketed gems
-					for _, socketGroup in ipairs(env.build.skillsTab.socketGroupList) do
-						if (not socketGroup.source and socketGroup.enabled and socketGroup.slot and socketGroup.slot == slotName and socketGroup.gemList) then
-							for _, gem in ipairs(socketGroup.gemList) do
-								if (gem.gemData and gem.enabled) then
-									t_insert(socketedGems, gem)
-								end
-							end
-						end
-					end
-					for i, socket in ipairs(item.sockets) do
-						-- Check socket color to ignore abyssal sockets
-						if socket.color == 'R' or socket.color == 'B' or socket.color == 'G' or socket.color == 'W' then
-							slotGemSocketsCount = slotGemSocketsCount + 1
-							-- loop through sockets indexes that are greater than number of socketed gems
-							if i > #socketedGems then
-								slotEmptySocketsCount[socket.color] = slotEmptySocketsCount[socket.color] + 1
-							end
-						end
-					end
-					local socketedColours = { R = 0, G = 0, B = 0 }
-					local socketedSkillGems = 0
-					-- Only gems that fit in the item's sockets contribute to multipliers
-					for i = 1, math.min(slotGemSocketsCount, #socketedGems) do
-						local tags = socketedGems[i].gemData.tags
-						if tags and not tags.support then
-							socketedSkillGems = socketedSkillGems + 1
-						end
-						if tags and tags.strength then
-							socketedColours.R = socketedColours.R + 1
-						end
-						if tags and tags.dexterity then
-							socketedColours.G = socketedColours.G + 1
-						end
-						if tags and tags.intelligence then
-							socketedColours.B = socketedColours.B + 1
-						end
-					end
-					env.itemModDB.multipliers["SocketedGemsIn" .. slotName] = math.min(slotGemSocketsCount, #socketedGems)
-					env.itemModDB.multipliers["SocketedRedGemsIn" .. slotName] = socketedColours.R
-					env.itemModDB.multipliers["SocketedGreenGemsIn" .. slotName] = socketedColours.G
-					env.itemModDB.multipliers["SocketedBlueGemsIn" .. slotName] = socketedColours.B
-					env.itemModDB.multipliers["SocketedSkillGemsIn" .. slotName] = socketedSkillGems
-					env.itemModDB.multipliers["EmptySocketIn" .. slotName] = math.min(slotGemSocketsCount, slotEmptySocketsCount.R + slotEmptySocketsCount.G + slotEmptySocketsCount.B + slotEmptySocketsCount.W)
-					env.itemModDB.multipliers.EmptyRedSocketsInAnySlot = (env.itemModDB.multipliers.EmptyRedSocketsInAnySlot or 0) + slotEmptySocketsCount.R
-					env.itemModDB.multipliers.EmptyGreenSocketsInAnySlot = (env.itemModDB.multipliers.EmptyGreenSocketsInAnySlot or 0) + slotEmptySocketsCount.G
-					env.itemModDB.multipliers.EmptyBlueSocketsInAnySlot = (env.itemModDB.multipliers.EmptyBlueSocketsInAnySlot or 0) + slotEmptySocketsCount.B
-					env.itemModDB.multipliers.EmptyWhiteSocketsInAnySlot = (env.itemModDB.multipliers.EmptyWhiteSocketsInAnySlot or 0) + slotEmptySocketsCount.W
+					local filled, colours, active, empty, overflow = countSocketedGems(env, slotName, item)
+					env.itemModDB.multipliers["SocketedGemsIn" .. slotName] = filled
+					env.itemModDB.multipliers["SocketedRedGemsIn" .. slotName] = colours.R
+					env.itemModDB.multipliers["SocketedGreenGemsIn" .. slotName] = colours.G
+					env.itemModDB.multipliers["SocketedBlueGemsIn" .. slotName] = colours.B
+					env.itemModDB.multipliers["SocketedSkillGemsIn" .. slotName] = active
+					env.itemModDB.multipliers["EmptySocketIn" .. slotName] = empty.R + empty.G + empty.B + empty.W
+					env.itemModDB.multipliers.EmptyRedSocketsInAnySlot = (env.itemModDB.multipliers.EmptyRedSocketsInAnySlot or 0) + empty.R
+					env.itemModDB.multipliers.EmptyGreenSocketsInAnySlot = (env.itemModDB.multipliers.EmptyGreenSocketsInAnySlot or 0) + empty.G
+					env.itemModDB.multipliers.EmptyBlueSocketsInAnySlot = (env.itemModDB.multipliers.EmptyBlueSocketsInAnySlot or 0) + empty.B
+					env.itemModDB.multipliers.EmptyWhiteSocketsInAnySlot = (env.itemModDB.multipliers.EmptyWhiteSocketsInAnySlot or 0) + empty.W
 					-- Warn if socketed gems over socket limit
-					if #socketedGems > slotGemSocketsCount then
+					if overflow then
 						env.itemWarnings.socketLimitWarning = env.itemWarnings.socketLimitWarning or { }
 						t_insert(env.itemWarnings.socketLimitWarning, slotName)
 					end

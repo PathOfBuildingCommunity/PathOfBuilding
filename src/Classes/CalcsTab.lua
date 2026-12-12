@@ -600,6 +600,9 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration, deferPat
 	local relevance
 	if not disableRelevance then
 		calcOptions.reportSetup = { skipBaseSnapshot = true, reuseBase = true }
+		if stat == "FullDPS" then
+			calcOptions.reportSetup.reportCache = { }
+		end
 	end
 	if useFullDPS and calcBase.FullDPS ~= nil then
 		calcFunc = self.calcs.getFullDPSPowerCalculator(self.build, calcFunc)

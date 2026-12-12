@@ -126,6 +126,8 @@ function calcs.getMiscCalculator(build)
 		local fallback = useFullDPS and not usedFullDPS and options and options.reportSetup
 			and not options.queryObserver and not options.skipFullDPS and independentPlayerSkill(env.player.mainSkill)
 		calcs.perform(env, options and options.skipEHP, fallback and "FullDPS" or stopAfter)
+		-- An ordinary skill pass can retain the environment in GlobalCache.
+		env.reportCache = nil
 		if fallback and not env.player.mainSkill.mirage and not next(env.triggerSourceCache) then
 			if pathObserver then
 				pathObserver:RecordPath(env)
@@ -229,6 +231,7 @@ function calcs.getFullDPSPowerCalculator(build, calculate)
 		else
 			specEnv = { useBaseSnapshotAsParent = true }
 		end
+		specEnv.reportCache = options and options.reportSetup and options.reportSetup.reportCache
 		local env, cachedPlayerDB, cachedEnemyDB, cachedMinionDB = calcs.initEnv(build, "CALCULATOR", override, specEnv, pathObserver)
 		-- A passive change may alter which skills contribute.
 		local lastSkill = lastIndependentPowerSkill(env)
@@ -239,6 +242,7 @@ function calcs.getFullDPSPowerCalculator(build, calculate)
 			preparedEnv = env, lastPowerSkill = lastSkill,
 			cachedPlayerDB = cachedPlayerDB, cachedEnemyDB = cachedEnemyDB, cachedMinionDB = cachedMinionDB,
 		}, pathObserver)
+		env.reportCache = nil
 		if pathObserver and not pathObserver.unsafe and not next(env.triggerSourceCache) then
 			pathObserver:RecordPath(env)
 		end
