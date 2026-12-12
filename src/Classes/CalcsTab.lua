@@ -583,7 +583,7 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration, deferPat
 	local calcFunc, calcBase = self:GetMiscCalculator()
 	local metrics
 	local cacheField
-	if stat == "FullDPS" and reportGeneration and calcBase.FullDPS ~= nil then
+	if stat == "FullDPS" and reportGeneration then
 		cacheField = "fullDPSPowerCache"
 	elseif (stat == "TotalDPS" or stat == "Life") and calcOptions.skipEHP and not useFullDPS then
 		cacheField = "powerMetricCache"
@@ -632,7 +632,7 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration, deferPat
 				-- When relevance bypasses a candidate it only proves the requested
 				-- stat. Likewise, a Life-only pass cannot supply an offensive stat.
 				if canReuseFullDPS and stat == "FullDPS" then
-					entry.FullDPS = output.FullDPS
+					entry.FullDPS = data.powerStatList.GetFromOutput(output, self.powerStat)
 				elseif output.Life ~= nil and (not skipped or stat == "Life") then
 					entry.Life = output.Life
 				end

@@ -1321,7 +1321,9 @@ function calcs.perform(env, skipEHP, stopAfterPlayerStat)
 		if activeSkill.minion then
 			activeSkill.minion.modDB = calcs.createModDB(nil, env.queryObserver)
 			activeSkill.minion.modDB.actor = activeSkill.minion
-			calcs.createMinionSkills(env, activeSkill)
+			local auxiliaryOnly = stopAfterPlayerStat == "FullDPS" and activeSkill ~= env.player.mainSkill
+				and not activeSkill.supportList[1] and not env.queryObserver
+			calcs.createMinionSkills(env, activeSkill, auxiliaryOnly)
 			activeSkill.skillPartName = activeSkill.minion.mainSkill.activeEffect.grantedEffect.name
 			if activeSkill.minion.type == "AnimatedArmour" and not activeSkill.skillFlags.disable
 				and (not guardian or activeSkill == env.player.mainSkill) then

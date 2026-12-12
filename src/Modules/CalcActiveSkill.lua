@@ -911,8 +911,31 @@ function calcs.buildActiveSkillModList(env, activeSkill)
 	end
 end
 
+-- In a private damage report an unselected minion only supplies global
+-- effects. Resolve the real stat maps first, including lazily loaded entries.
+-- With no supports and an empty minion DB these are the only possible inputs.
+local function needsMinionModifiers(env, effect, level)
+	if effect.grantedEffect.hasGlobalEffect then
+		return true
+	end
+	effect.actorLevel = level
+	local mods = calcs.newModList(env)
+	calcs.mergeSkillInstanceMods(env, mods, effect)
+	for _, mod in ipairs(mods) do
+		if mod.name == "ExtraSkillMod" then
+			return true
+		end
+		for _, tag in ipairs(mod) do
+			if tag.type == "GlobalEffect" then
+				return true
+			end
+		end
+	end
+	return false
+end
+
 -- Initialise the active skill's minion skills
-function calcs.createMinionSkills(env, activeSkill)
+function calcs.createMinionSkills(env, activeSkill, auxiliaryOnly)
 	local activeEffect = activeSkill.activeEffect
 	local minion = activeSkill.minion
 	local minionData = minion.minionData
@@ -948,6 +971,11 @@ function calcs.createMinionSkills(env, activeSkill)
 				end
 			end
 		end
+		if auxiliaryOnly and not needsMinionModifiers(env, activeEffect, minion.level) then
+			-- Preserve selection by index and the part name used by the summoning skill.
+			t_insert(minion.activeSkillList, { activeEffect = activeEffect, buffList = { } })
+			goto continue
+		end
 		local minionSkill = calcs.createActiveSkill(activeEffect, activeSkill.supportList, minion, nil, activeSkill)
 		calcs.buildActiveSkillModList(env, minionSkill)
 		minionSkill.skillFlags.minion = true
@@ -956,6 +984,7 @@ function calcs.createMinionSkills(env, activeSkill)
 		minionSkill.skillFlags.spectre = activeSkill.skillFlags.spectre
 		minionSkill.skillData.damageEffectiveness = 1 + (activeSkill.skillData.minionDamageEffectiveness or 0) / 100
 		t_insert(minion.activeSkillList, minionSkill)
+		::continue::
 	end
 	local skillIndex 
 	if env.mode == "CALCS" then

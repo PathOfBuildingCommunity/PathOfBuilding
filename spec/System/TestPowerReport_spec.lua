@@ -314,6 +314,66 @@ describe("Power report scalar precalculation", function()
 		build.calcsTab.nodePowerMaxDepth = 1
 	end)
 
+	it("reuses combined damage for an independent skill without selected Full DPS groups", function()
+		build.skillsTab:PasteSocketGroup("Fireball 20/0  1")
+		build.buildFlag = true
+		runCallback("OnFrame")
+		local tab = build.calcsTab
+		local _, base = tab:GetMiscCalculator()
+		assert.is_nil(base.FullDPS)
+		tab.powerStat = findStat("FullDPS")
+		tab.powerBuilderGeneration = 1
+		tab:PowerBuilder(nil, 1)
+		local prior = snapshotPower(tab)
+		assert.is_not_nil(next(tab.fullDPSPowerCache.singles))
+		local finish = countCalculations(tab)
+		tab:PowerBuilder(nil, 1)
+		-- The null observation still runs for relevance pruning.
+		assert.are.equal(1, finish())
+		assert.same(prior, snapshotPower(tab))
+		tab:BuildOutput()
+		assert.is_nil(tab.fullDPSPowerCache)
+	end)
+
+	it("keeps global effects and the selected minion skill intact in private damage calculations", function()
+		build.skillsTab:PasteSocketGroup("Fireball 20/0  1")
+		build.skillsTab:PasteSocketGroup("Summon Lightning Golem 20/0  1")
+		build.mainSocketGroup = 1
+		build.buildFlag = true
+		runCallback("OnFrame")
+		local tab = build.calcsTab
+		local calcs = tab.calcs
+		local ordinary = tab:GetMiscCalculator()
+		local expected = ordinary({ }, true).CombinedDPS
+		local setup = { skipBaseSnapshot = true, reuseBase = true }
+		local probe = calcs.initEnv(build, "CALCULATOR", { }, setup)
+		calcs.perform(probe, true, "FullDPS")
+		assert.are.equal(expected, probe.player.output.CombinedDPS)
+		local summon = probe.player.activeSkillList[2]
+		local complete = tab.mainEnv.player.activeSkillList[2].minion
+		local effects, pruned = 0, 0
+		for i, skill in ipairs(summon.minion.activeSkillList) do
+			local original = complete.activeSkillList[i]
+			assert.are.equal(original.activeEffect.grantedEffect, skill.activeEffect.grantedEffect)
+			assert.are.equal(#original.buffList, #skill.buffList)
+			if skill.buffList[1] then
+				assert.is_not_nil(skill.skillModList)
+				effects = effects + 1
+			elseif not skill.skillModList then
+				pruned = pruned + 1
+			end
+			assert.is_not_nil(original.skillModList)
+		end
+		assert.is_true(effects > 0 and pruned > 0)
+		assert.are.equal(complete.mainSkill.activeEffect.grantedEffect.name, summon.skillPartName)
+
+		local selected = calcs.initEnv(build, "CALCULATOR", { }, setup)
+		selected.player.mainSkill = selected.player.activeSkillList[2]
+		calcs.perform(selected, true, "FullDPS")
+		assert.is_not_nil(selected.minion.mainSkill.skillModList)
+		assert.is_true(selected.minion.output.CombinedDPS > 0)
+	end)
+
 	it("reuses complete Hit DPS scalars for Life with exact output parity", function()
 		local tab = build.calcsTab
 		tab.powerStat = findStat("TotalDPS")

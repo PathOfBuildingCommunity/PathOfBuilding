@@ -90,6 +90,10 @@ end
 ---@field skipFullDPS boolean? Skip the Full DPS roll-up.
 ---@field stopAfterPlayerStat 'Life'|'TotalEHP'|nil Return once the requested player stat is final.
 
+local function independentPlayerSkill(skill)
+	return not (skill.minion or skill.triggeredBy or isTriggered(skill) or skill.activeEffect.grantedEffect.fromItem)
+end
+
 -- Get calculator for other changes (adding/removing nodes, items, gems, etc)
 ---@param build Build
 ---@return fun(override?: CalcOverride, useFullDPS?: boolean, options?: MiscCalculatorOptions): Output calcFunc
@@ -114,7 +118,14 @@ function calcs.getMiscCalculator(build)
 		env.triggerSourceCache = { }
 		-- Nested skill and Full DPS calculations need the complete output.
 		local stopAfter = not calculateFullDPS and options and options.stopAfterPlayerStat
-		calcs.perform(env, options and options.skipEHP, stopAfter)
+		-- With no selected groups the Full DPS column reads CombinedDPS.
+		-- Only a private, source-independent report may reuse this scalar.
+		local fallback = useFullDPS and not usedFullDPS and options and options.reportSetup
+			and not options.queryObserver and not options.skipFullDPS and independentPlayerSkill(env.player.mainSkill)
+		calcs.perform(env, options and options.skipEHP, fallback and "FullDPS" or stopAfter)
+		if fallback and not env.player.mainSkill.mirage and not next(env.triggerSourceCache) then
+			return env.player.output, true
+		end
 		if calculateFullDPS then
 			local mainUUID = cacheSkillUUID(env.player.mainSkill, env)
 			local mainEntry = GlobalCache.cachedData["CALCULATOR"][mainUUID]
@@ -174,7 +185,7 @@ local function lastIndependentPowerSkill(env)
 					return false
 				end
 				lastContributor = skill
-				if skill.minion or skill.triggeredBy or isTriggered(skill) or skill.activeEffect.grantedEffect.fromItem then
+				if not independentPlayerSkill(skill) then
 					return false
 				end
 			end
