@@ -394,6 +394,41 @@ function calcs.buildModListForNode(env, node, reuse)
 	end
 end
 
+-- Keep the direct merge in sync with the checks in buildModListForNode.
+local specialNodeMods = {
+	PassiveSkillHasNoEffect = true,
+	AllocatedPassiveSkillHasNoEffect = true,
+	PassiveSkillEffect = true,
+	PassiveSkillHasOtherEffect = true,
+	ExtraSkill = true,
+	CanExplode = true,
+}
+
+local function getDirectNodeScale(env, node)
+	local mods = node.modList
+	if node.type == "Keystone" or not mods then
+		return
+	end
+	for i = 1, #env.radiusJewelList do
+		if env.radiusJewelList[i].nodes[node.id] then
+			return
+		end
+	end
+	local inc = 0
+	for i = 1, #mods do
+		local mod = mods[i]
+		if specialNodeMods[mod.name] then
+			-- Only unconditional increases can be summed without a temporary
+			-- store. Leave tags, flags and multiplicative scaling to calcLib.mod.
+			if mod.name ~= "PassiveSkillEffect" or mod.type ~= "INC" or mod[1] or mod.flags ~= 0 or mod.keywordFlags ~= 0 then
+				return
+			end
+			inc = inc + mod.value
+		end
+	end
+	return 1 + inc / 100
+end
+
 -- Build list of modifiers from the listed tree nodes
 function calcs.buildModListForNodeList(env, nodeList, finishJewels)
 	-- Initialise radius jewels
@@ -410,11 +445,19 @@ function calcs.buildModListForNodeList(env, nodeList, finishJewels)
 	-- allocating one each time.
 	local scratch = env.mode ~= "MAIN" and calcs.newModList(env) or nil
 	for _, node in pairs(nodeList) do
-		local nodeModList, explode = calcs.buildModListForNode(env, node, scratch)
-		t_insert(explodeSources, explode)
-		modList:AddList(nodeModList)
-		if env.mode == "MAIN" then
-			node.finalModList = nodeModList
+		local scale = scratch and not env.queryObserver and getDirectNodeScale(env, node)
+		if scale then
+			-- Merge into the aggregate directly. Keep the node's list
+			-- independent and discard skills left over from previous calculations.
+			node.grantedSkills = wipeTable(node.grantedSkills)
+			modList:ScaleAddList(node.modList, scale)
+		else
+			local nodeModList, explode = calcs.buildModListForNode(env, node, scratch)
+			t_insert(explodeSources, explode)
+			modList:AddList(nodeModList)
+			if env.mode == "MAIN" then
+				node.finalModList = nodeModList
+			end
 		end
 	end
 
