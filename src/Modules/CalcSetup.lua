@@ -586,18 +586,52 @@ function wipeEnv(env, accelerate)
 	end
 end
 
-local function applyGemMods(effect, modList)
+-- GemProperty may be queried once per group when it only depends on the slot.
+-- SocketProperty can add new player modifiers during this pass.
+local function hasOnlySlotProperties(db)
+	while db do
+		if not db.mods or db.mods.SocketProperty then
+			return false
+		end
+		local properties = db.mods.GemProperty
+		if properties then
+			for _, mod in ipairs(properties) do
+				for _, tag in ipairs(mod) do
+					if tag.type ~= "SocketedIn" or tag.keyword or tag.socketColor or tag.sockets or tag.globalLimit then
+						return false
+					end
+				end
+			end
+		end
+		db = db.parent
+	end
+	return true
+end
+
+local function matchesGem(gem, keyword, matches)
+	if not matches or not keyword then
+		return calcLib.gemIsType(gem, keyword, true)
+	end
+	local match = matches[keyword]
+	if match == nil then
+		match = not not calcLib.gemIsType(gem, keyword, true)
+		matches[keyword] = match
+	end
+	return match
+end
+
+local function applyGemMods(effect, modList, matches)
 	for _, mod in ipairs(modList) do
 		local match = true
 		local value = mod.value
 		if value.keywordList then
 			for _, keyword in ipairs(value.keywordList) do
-				if not calcLib.gemIsType(effect.gemData, keyword, true) then
+				if not matchesGem(effect.gemData, keyword, matches) then
 					match = false
 					break
 				end
 			end
-		elseif not calcLib.gemIsType(effect.gemData, value.keyword, true) then
+		elseif not matchesGem(effect.gemData, value.keyword, matches) then
 			match = false
 		end
 		if match then
@@ -620,7 +654,7 @@ local function applyGemMods(effect, modList)
 	end
 end
 
-local function applySocketedGemMods(env, effect, groupCfg, gemIndex, processedSockets)
+local function applySocketedGemMods(env, effect, groupCfg, gemIndex, processedSockets, skillPrep, slotProperties)
 	local gemInstance = effect.srcInstance
 	local item = env.player.itemList[groupCfg.slotName]
 	local socket = item and item.sockets and item.sockets[gemIndex]
@@ -635,19 +669,31 @@ local function applySocketedGemMods(env, effect, groupCfg, gemIndex, processedSo
 		socketNum = gemIndex,
 		socketColor = socket and socket.color,
 	}
-	applyGemMods(effect, socket and env.modDB:Tabulate("LIST", cfg, "GemProperty") or groupCfg.propertyModList)
+	local matches
+	local gem = effect.gemData
+	if skillPrep and env.data.gems[gem.id] == gem then
+		matches = skillPrep.gemTypes[gem]
+		if not matches then
+			matches = { }
+			skillPrep.gemTypes[gem] = matches
+		end
+	end
+	local properties = socket and not slotProperties and env.modDB:Tabulate("LIST", cfg, "GemProperty") or groupCfg.propertyModList
+	applyGemMods(effect, properties, matches)
 	gemInstance.reqOverride = effect.req
 	if not processedSockets[gemInstance] then
 		processedSockets[gemInstance] = true
-		-- SocketProperty looks at the gem with the physical socket colour omitted.
-		local colour = cfg.socketColor
-		cfg.socketColor = nil
-		cfg.skillGem = gemInstance.gemData
-		for _, value in ipairs(env.modDB:List(cfg, "SocketProperty")) do
-			env.player.modDB:AddMod(modLib.setSource(value.value, item and item.name or groupCfg.slotName or ""))
+		if not slotProperties then
+			-- SocketProperty looks at the gem with the physical socket colour omitted.
+			local colour = cfg.socketColor
+			cfg.socketColor = nil
+			cfg.skillGem = gemInstance.gemData
+			for _, value in ipairs(env.modDB:List(cfg, "SocketProperty")) do
+				env.player.modDB:AddMod(modLib.setSource(value.value, item and item.name or groupCfg.slotName or ""))
+			end
+			cfg.skillGem = nil
+			cfg.socketColor = colour
 		end
-		cfg.skillGem = nil
-		cfg.socketColor = colour
 		local tags = gemInstance.gemData.tags
 		groupCfg.intelligenceGems = (groupCfg.intelligenceGems or 0) + (tags.intelligence and 1 or 0)
 		groupCfg.dexterityGems = (groupCfg.dexterityGems or 0) + (tags.dexterity and 1 or 0)
@@ -1867,6 +1913,18 @@ function calcs.initEnv(build, mode, override, specEnv, queryObserver)
 			env.mainSocketGroup = build.mainSocketGroup
 		end
 
+		-- Only immutable game data can outlive a candidate. Resolve the current
+		-- modifier buckets, socket colours and gem instances on every pass.
+		local skillPrep
+		if env.reportCache and not env.queryObserver and mode == "CALCULATOR" then
+			skillPrep = env.reportCache.skillPrep
+			if not skillPrep then
+				skillPrep = { gemTypes = { }, stats = { } }
+				env.reportCache.skillPrep = skillPrep
+			end
+		end
+		local slotProperties = skillPrep and hasOnlySlotProperties(env.modDB)
+
 		-- Process supports and put them into the correct buckets
 		env.crossLinkedSupportGroups = {}
 		for _, mod in ipairs(env.modDB:Tabulate("LIST", nil, "LinkedSupport")) do
@@ -1992,7 +2050,7 @@ function calcs.initEnv(build, mode, override, specEnv, queryObserver)
 								gemInstance.supportEffect = supportEffect
 							end
 							if gemInstance.gemData then
-								applySocketedGemMods(env, supportEffect, groupCfg, gemIndex, processedSockets)
+								applySocketedGemMods(env, supportEffect, groupCfg, gemIndex, processedSockets, skillPrep, slotProperties)
 							end
 							-- Validate support gem level in case there is no active skill (and no full calculation)
 							calcLib.validateGemLevel(supportEffect)
@@ -2047,7 +2105,7 @@ function calcs.initEnv(build, mode, override, specEnv, queryObserver)
 									gemData = gemInstance.gemData,
 								}
 								if gemInstance.gemData then
-									applySocketedGemMods(env, activeEffect, groupCfg, gemIndex, processedSockets)
+									applySocketedGemMods(env, activeEffect, groupCfg, gemIndex, processedSockets, skillPrep, slotProperties)
 								end
 								if env.mode == "MAIN" then
 									gemInstance.displayEffect = activeEffect
@@ -2200,7 +2258,7 @@ function calcs.initEnv(build, mode, override, specEnv, queryObserver)
 
 		-- Build skill modifier lists
 		for _, activeSkill in pairs(env.player.activeSkillList) do
-			calcs.buildActiveSkillModList(env, activeSkill)
+			calcs.buildActiveSkillModList(env, activeSkill, skillPrep and skillPrep.stats)
 		end
 	else
 		-- Wipe skillData and readd required data the rest of the data will be added by the rest of code this stops iterative calculations on skillData not being reset
