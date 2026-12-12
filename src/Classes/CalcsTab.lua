@@ -11,7 +11,7 @@ local m_floor = math.floor
 
 local POWER_METRIC_CACHE_MAX_ENTRIES = 10000
 local POWER_INPUT_GRACE_MS = 200
-local FULL_POWER_REPORT_GC_PAUSE = 280
+local FULL_POWER_REPORT_GC_PAUSE = 220
 local powerReportCollectorPrimed = setmetatable({ }, { __mode = "k" })
 local hitDPS = { stat = "TotalDPS" }
 
