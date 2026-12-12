@@ -1009,6 +1009,8 @@ describe("Power report relevance", function()
 		assert.is_nil((filter:BeginPath(mastery, effect(-2, "Unused"), 3)))
 		mastery.path[3] = { }
 		assert.is_nil((filter:BeginPath(mastery, unused, 3)))
+		prefix.path = { prefix, mastery.path[3] }
+		assert.is_nil((filter:BeginPath(mastery, unused, 3)))
 	end)
 
 

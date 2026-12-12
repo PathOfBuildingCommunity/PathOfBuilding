@@ -110,11 +110,12 @@ function calcs.getMiscCalculator(build)
 		env.player.output.FullDPS = fullDPS.combinedDPS
 		env.player.output.FullDotDPS = fullDPS.TotalDotDPS
 	end
+	local observeCombined = not usedFullDPS and independentPlayerSkill(env.player.mainSkill)
 	local withoutBaseSnapshot = { skipBaseSnapshot = true }
 	return function(override, useFullDPS, options)
 		local calculateFullDPS = usedFullDPS and not (options and options.skipFullDPS) and (useFullDPS ~= false or build.viewMode == "TREE")
 		local specEnv = not calculateFullDPS and (options and options.reportSetup or withoutBaseSnapshot) or nil
-		local pathObserver = not usedFullDPS and options and options.pathObserver
+		local pathObserver = observeCombined and options and options.pathObserver
 		local env, cachedPlayerDB, cachedEnemyDB, cachedMinionDB = calcs.initEnv(build, "CALCULATOR", override, specEnv, options and options.queryObserver or pathObserver)
 		-- Trigger-source calculations shared by this override's main and Full DPS passes
 		env.triggerSourceCache = { }
@@ -238,7 +239,7 @@ function calcs.getFullDPSPowerCalculator(build, calculate)
 			preparedEnv = env, lastPowerSkill = lastSkill,
 			cachedPlayerDB = cachedPlayerDB, cachedEnemyDB = cachedEnemyDB, cachedMinionDB = cachedMinionDB,
 		}, pathObserver)
-		if pathObserver and not lastSkill.mirage and not next(env.triggerSourceCache) then
+		if pathObserver and not pathObserver.unsafe and not next(env.triggerSourceCache) then
 			pathObserver:RecordPath(env)
 		end
 		-- The report can retain this scalar within the same build revision.
@@ -299,6 +300,9 @@ function calcs.calcFullDPS(build, mode, override, specEnv, queryObserver)
 				fullEnv.player.mainSkill = activeSkill
 				local lastPowerSkill = specEnv and specEnv.lastPowerSkill == activeSkill
 				calcs.perform(fullEnv, true, lastPowerSkill and "FullDPS" or nil)
+				if queryObserver and queryObserver.changed and activeSkill.mirage then
+					queryObserver.unsafe = "mirage calculation"
+				end
 				usedEnv = fullEnv
 				local minionName = nil
 				if activeSkill.minion or usedEnv.minion then

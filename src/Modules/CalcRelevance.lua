@@ -133,7 +133,7 @@ function relevance:IsIrrelevant(node)
 		return false
 	end
 	for _, mod in ipairs(mods) do
-		if self.observation.changed and self.observation.changed[mod.name] or matchesQuery(self.observation.queries, mod) then
+		if (self.observation.changed and self.observation.changed[mod.name]) or matchesQuery(self.observation.queries, mod) then
 			self.memo[node] = false
 			return false
 		end
@@ -163,13 +163,15 @@ function relevance:BeginPath(node, effect, maxDepth)
 		return
 	end
 	local prefix = node.path[2]
-	local proof = self.paths and self.paths[prefix]
+	local prior = self.paths and self.paths[prefix]
 	local extra = effect or node
-	if proof and extendsPath(node.path, prefix.path) and self:IsIrrelevant(extra) and proof:IsIrrelevant(extra) then
+	-- A tree rebuild replaces the path tables even when node identities survive.
+	if prior and prior.path == prefix.path and extendsPath(node.path, prior.path)
+		and self:IsIrrelevant(extra) and prior.proof:IsIrrelevant(extra) then
 		if not effect then
-			self.paths[node] = proof
+			self.paths[node] = { path = node.path, proof = prior.proof }
 		end
-		return proof.output
+		return prior.proof.output
 	end
 	if not effect then
 		for _, child in ipairs(node.linked or { }) do
@@ -186,7 +188,8 @@ function relevance:FinishPath(node, observation, score)
 	observation:Seal()
 	if observation.pathEnv and not observation.unsafe and score then
 		self.paths = self.paths or { }
-		self.paths[node] = calcs.newNodeRelevance(observation.pathEnv, observation, { FullDPS = score })
+		local proof = calcs.newNodeRelevance(observation.pathEnv, observation, { FullDPS = score })
+		self.paths[node] = { path = node.path, proof = proof }
 	end
 end
 
