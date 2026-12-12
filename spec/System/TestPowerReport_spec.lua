@@ -924,6 +924,94 @@ describe("Power report relevance", function()
 		assert.is_false(calcs.newNodeRelevance(build.calcsTab.mainEnv, observation, { }):CanSkip({ addNodes = { [node] = true } }))
 	end)
 
+	it("reuses exact Full DPS prefixes and recalculates a zero-scoring node that becomes relevant", function()
+		local function node(id, name, parent)
+			local n = {
+				id = id, type = "Normal", power = { }, modKey = name,
+				modList = { modLib.createMod(name, "BASE", 1) },
+				linked = { }, path = { },
+			}
+			n.path[1] = n
+			if parent then
+				table.insert(parent.linked, n)
+				for _, prev in ipairs(parent.path) do table.insert(n.path, prev) end
+			end
+			n.pathDist = #n.path
+			return n
+		end
+		local first = node(1, "First")
+		local prefix = node(2, "Prefix", first)
+		local unused = node(3, "Unused", prefix)
+		local changed = node(4, "Conditional", unused)
+		local tree = { nodes = { first, prefix, unused, changed }, tree = { clusterNodeMap = { } } }
+		local env = { radiusJewelList = { }, extraRadiusNodeList = { }, grantedPassives = { } }
+		local calls, unsafe = 0, false
+		local function calculate(override, _, options)
+			local added = override.addNodes or { }
+			local value = 100
+			if options.queryObserver then
+				options.queryObserver:Query("BASE", 0, 0, nil, "First", "Prefix")
+				options.queryObserver.recorded = true
+			end
+			if added[prefix] and added[first] then
+				calls = calls + 1
+				value = added[changed] and 150 or 120
+				if options.pathObserver then
+					options.pathObserver:Query("BASE", 0, 0, nil, "Conditional")
+					options.pathObserver:RecordPath(env)
+					if unsafe then options.pathObserver.unsafe = "cached calculation" end
+				end
+			end
+			return { CombinedDPS = value }, true
+		end
+		local tab = setmetatable({
+			calcs = build.calcsTab.calcs, build = { spec = tree }, mainEnv = env,
+			miscCalculator = { calculate, { CombinedDPS = 100 } }, powerStat = findPowerStat("FullDPS"),
+		}, { __index = common.classes.CalcsTab })
+
+		tab:PowerBuilder(nil, nil, true)
+		assert.are.equal(0, calls)
+		tab.deferredPowerPaths()
+		assert.are.equal(2, calls)
+		assert.are.equal(20, unused.power.pathPower)
+		assert.are.equal(0, changed.power.singleStat)
+		assert.are.equal(50, changed.power.pathPower)
+
+		calls, unsafe = 0, true
+		tab:PowerBuilder()
+		assert.are.equal(3, calls)
+		assert.are.equal(50, changed.power.pathPower)
+	end)
+
+	it("requires an exact predecessor and checks changed flags, mastery effects and radius membership", function()
+		local calcs = build.calcsTab.calcs
+		local base = calcs.newQueryObserver()
+		base:Query("INC", 0, 0, nil, "Damage")
+		base.recorded = true
+		base:Seal()
+		local filter = calcs.newNodeRelevance(build.calcsTab.mainEnv, base, { })
+		local root, prefix = { }, { }
+		prefix.path = { prefix, root }
+		local mastery = { type = "Mastery", pathDist = 3 }
+		mastery.path = { mastery, prefix, root }
+		prefix.linked = { mastery }
+		local _, observer = filter:BeginPath(prefix, nil, 3)
+		local rad = { [-2] = true }
+		observer:Query("INC", ModFlag.Spell, 0, nil, "Damage")
+		observer:RecordPath({ radiusJewelList = { { nodes = rad } }, extraRadiusNodeList = { }, grantedPassives = { } })
+		filter:FinishPath(prefix, observer, 0)
+		local function effect(id, name)
+			return { id = id, type = "Mastery", name = "Test", modList = { modLib.createMod(name, "INC", 5, "Test", ModFlag.Spell) } }
+		end
+		local unused = effect(-1, "Unused")
+		assert.are.equal(0, filter:BeginPath(mastery, unused, 3).FullDPS)
+		assert.is_nil((filter:BeginPath(mastery, effect(-1, "Damage"), 3)))
+		assert.is_nil((filter:BeginPath(mastery, effect(-2, "Unused"), 3)))
+		mastery.path[3] = { }
+		assert.is_nil((filter:BeginPath(mastery, unused, 3)))
+	end)
+
+
 	it("preserves every node, mastery, cluster and maximum in a synchronous report", function()
 		assertReportParity()
 	end)
