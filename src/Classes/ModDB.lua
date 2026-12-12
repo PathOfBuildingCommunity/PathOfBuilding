@@ -133,6 +133,15 @@ function ModDBClass:AddDB(modDB)
 	end
 end
 
+-- Only tagged modifiers with a shared cap need a per-query accumulator.
+local function hasGlobalLimit(mod)
+	for _, tag in ipairs(mod) do
+		if tag.globalLimit and tag.globalLimitKey then
+			return true
+		end
+	end
+end
+
 function ModDBClass:SumInternal(context, modType, cfg, flags, keywordFlags, source, ...)
 	local result = 0
 	local globalLimits
@@ -143,7 +152,7 @@ function ModDBClass:SumInternal(context, modType, cfg, flags, keywordFlags, sour
 				local mod = modList[i]
 				if mod.type == modType and band(flags, mod.flags) == mod.flags and MatchKeywordFlags(keywordFlags, mod.keywordFlags) and (not source or ( mod.source and mod.source:match("[^:]+") == source )) then
 					if mod[1] then
-						if not globalLimits then
+						if not globalLimits and hasGlobalLimit(mod) then
 							globalLimits = {}
 						end
 						local value = context:EvalMod(mod, cfg, globalLimits) or 0
@@ -174,7 +183,7 @@ function ModDBClass:MoreInternal(context, cfg, flags, keywordFlags, source, ...)
 				if mod.type == "MORE" and band(flags, mod.flags) == mod.flags and MatchKeywordFlags(keywordFlags, mod.keywordFlags) and (not source or mod.source:match("[^:]+") == source) then
 					local value
 					if mod[1] then
-						if not globalLimits then
+						if not globalLimits and hasGlobalLimit(mod) then
 							globalLimits = {}
 						end
 						value = context:EvalMod(mod, cfg, globalLimits) or 0
@@ -286,7 +295,7 @@ function ModDBClass:TabulateInternal(context, result, modType, cfg, flags, keywo
 				if (mod.type == modType or not modType) and band(flags, mod.flags) == mod.flags and MatchKeywordFlags(keywordFlags, mod.keywordFlags) and (not source or mod.source:match("[^:]+") == source) then
 					local value
 					if mod[1] then
-						if not globalLimits then
+						if not globalLimits and hasGlobalLimit(mod) then
 							globalLimits = {}
 						end
 						value = context:EvalMod(mod, cfg, globalLimits)

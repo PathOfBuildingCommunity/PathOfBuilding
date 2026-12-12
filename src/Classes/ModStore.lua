@@ -976,8 +976,11 @@ function ModStoreClass:EvalMod(mod, cfg, globalLimits)
 	end
 
 	-- Apply global limits
+	if not globalLimits then
+		return value
+	end
 	for _, tag in ipairs(mod) do
-		if globalLimits and tag.globalLimit and tag.globalLimitKey then
+		if tag.globalLimit and tag.globalLimitKey then
 			value = value or 0
 			globalLimits[tag.globalLimitKey] = globalLimits[tag.globalLimitKey] or 0
 			if globalLimits[tag.globalLimitKey] + value > tag.globalLimit then
