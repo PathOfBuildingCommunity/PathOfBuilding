@@ -781,43 +781,44 @@ function ModStoreClass:EvalMod(mod, cfg, globalLimits)
 		elseif tag.type == "SocketedIn" then
 			if not cfg or (not tag.slotName and not tag.keyword and not tag.socketColor) then
 				return
-			else
-				local function isValidSocket(sockets, targetSocket)
-					for _, val in ipairs(sockets) do
-						if val == targetSocket then
-							return true
+			end
+			-- A negated tag requires each individual check to fail.
+			local expected = not tag.neg
+			if tag.slotName and (tag.slotName == cfg.slotName) ~= expected then
+				return
+			end
+			if tag.keyword then
+				local matches = cfg.skillGem and calcLib.gemIsType(cfg.skillGem, tag.keyword)
+				if (not not matches) ~= expected then
+					return
+				end
+			elseif tag.socketColor and tag.sockets ~= "all" and (tag.socketColor == cfg.socketColor) ~= expected then
+				return
+			end
+			if tag.sockets then
+				local matches
+				if type(tag.sockets) == "table" and cfg.socketNum then
+					matches = false
+					for _, socket in ipairs(tag.sockets) do
+						if socket == cfg.socketNum then
+							matches = true
+							break
 						end
 					end
-					return false
-				end
-
-				local match = {}
-				if tag.slotName then
-					match["slotName"] = (tag.slotName == cfg.slotName) or false
-				end
-				if tag.keyword then
-					match["keyword"] = (cfg.skillGem and calcLib.gemIsType(cfg.skillGem, tag.keyword)) or false
-				elseif tag.socketColor and tag.sockets ~= "all" then -- the all socket tag inherently checks for the correct color
-					match["socketColor"] = (tag.socketColor == cfg.socketColor) or false
-				end
-				if tag.sockets then
-					local targetAtrColor = tag.socketColor == "R" and "strengthGems" or tag.socketColor == "G" and "dexterityGems" or tag.socketColor == "B" and "intelligenceGems"
-					local count = cfg[targetAtrColor] or 0
+				elseif tag.sockets == "all" or type(tag.sockets) == "number" then
+					local targetAttr = tag.socketColor == "R" and "strengthGems" or tag.socketColor == "G" and "dexterityGems" or tag.socketColor == "B" and "intelligenceGems"
+					local count = cfg[targetAttr] or 0
 					if tag.sockets == "all" then
 						local total = (cfg.intelligenceGems or 0) + (cfg.dexterityGems or 0) + (cfg.strengthGems or 0)
-						match["sockets"] = (total == count) and (total > 0) or false
-					elseif type(tag.sockets) == "table" and cfg.socketNum then
-						match["sockets"] = (isValidSocket(tag.sockets, cfg.socketNum)) or false
-					elseif type(tag.sockets) == "number" then
-						match["sockets"] = (count < tag.sockets) or false
+						matches = total == count and total > 0
 					else
-						return
+						matches = count < tag.sockets
 					end
+				else
+					return
 				end
-				for _, v in pairs(match) do
-					if (not tag.neg and not v) or (tag.neg and v) then
-						return
-					end
+				if matches ~= expected then
+					return
 				end
 			end
 		elseif tag.type == "SkillName" then

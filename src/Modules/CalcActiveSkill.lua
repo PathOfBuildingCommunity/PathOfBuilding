@@ -120,10 +120,12 @@ function calcs.createActiveSkill(activeEffect, supportList, actor, socketGroup, 
 	end
 
 	for index, supportEffect in ipairs(supportList) do
-		-- Pass 1: Add skill types from compatible supports
+		-- Pass 1 only adds skill types. Other supports are checked in pass 2
+		-- after all added types are available.
 		if supportEffect.grantedEffect.support then
-			if calcLib.canGrantedEffectSupportActiveSkill(supportEffect.grantedEffect, activeSkill, nil, supportEffect.appliesToGrantedSkills) then
-				for _, skillType in pairs(supportEffect.grantedEffect.addSkillTypes) do
+			local addedTypes = supportEffect.grantedEffect.addSkillTypes
+			if addedTypes and next(addedTypes) and calcLib.canGrantedEffectSupportActiveSkill(supportEffect.grantedEffect, activeSkill, nil, supportEffect.appliesToGrantedSkills) then
+				for _, skillType in pairs(addedTypes) do
 					activeSkill.skillTypes[skillType] = true
 				end
 			end

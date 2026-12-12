@@ -552,13 +552,40 @@ local function applyGemMods(effect, modList)
 	end
 end
 
-local function applySocketMods(env, gem, groupCfg, socketNum, modSource)
-	local socketCfg = copyTable(groupCfg, true)
-	socketCfg.skillGem = gem
-	socketCfg.socketNum = socketNum
-	for _, value in ipairs(env.modDB:List(socketCfg, "SocketProperty")) do
-		env.player.modDB:AddMod(modLib.setSource(value.value, modSource or groupCfg.slotName or ""))
+local function applySocketedGemMods(env, effect, groupCfg, gemIndex, processedSockets)
+	local gemInstance = effect.srcInstance
+	local item = env.player.itemList[groupCfg.slotName]
+	local socket = item and item.sockets and item.sockets[gemIndex]
+	-- Snapshot the counts before this gem. The group keeps accumulating colours
+	-- while each effect retains its own socket configuration.
+	local cfg = {
+		slotName = groupCfg.slotName,
+		propertyModList = groupCfg.propertyModList,
+		intelligenceGems = groupCfg.intelligenceGems,
+		dexterityGems = groupCfg.dexterityGems,
+		strengthGems = groupCfg.strengthGems,
+		socketNum = gemIndex,
+		socketColor = socket and socket.color,
+	}
+	applyGemMods(effect, socket and env.modDB:Tabulate("LIST", cfg, "GemProperty") or groupCfg.propertyModList)
+	gemInstance.reqOverride = effect.req
+	if not processedSockets[gemInstance] then
+		processedSockets[gemInstance] = true
+		-- SocketProperty looks at the gem with the physical socket colour omitted.
+		local colour = cfg.socketColor
+		cfg.socketColor = nil
+		cfg.skillGem = gemInstance.gemData
+		for _, value in ipairs(env.modDB:List(cfg, "SocketProperty")) do
+			env.player.modDB:AddMod(modLib.setSource(value.value, item and item.name or groupCfg.slotName or ""))
+		end
+		cfg.skillGem = nil
+		cfg.socketColor = colour
+		local tags = gemInstance.gemData.tags
+		groupCfg.intelligenceGems = (groupCfg.intelligenceGems or 0) + (tags.intelligence and 1 or 0)
+		groupCfg.dexterityGems = (groupCfg.dexterityGems or 0) + (tags.dexterity and 1 or 0)
+		groupCfg.strengthGems = (groupCfg.strengthGems or 0) + (tags.strength and 1 or 0)
 	end
+	effect.gemCfg = cfg
 end
 
 local function addBestSupport(supportEffect, appliedSupportList, mode)
@@ -1743,7 +1770,7 @@ function calcs.initEnv(build, mode, override, specEnv, queryObserver)
 		end
 
 		local supportLists = { }
-		local groupCfgList = { }
+		local cfgByGroup = { }
 		local processedSockets = {}
 		local socketIndexByGem = {}
 		local slotSocketedCounts = {}
@@ -1770,21 +1797,18 @@ function calcs.initEnv(build, mode, override, specEnv, queryObserver)
 			if index == env.mainSocketGroup or (group.enabled and group.slotEnabled) then
 				local isTreeSkill = not group.slot and group.source and group.source:lower():find("tree")
 				local slotName = group.slot and group.slot:gsub(" Swap", "") or (isTreeSkill and "Passive Tree") or nil
-				groupCfgList[slotName or "noSlot"] = groupCfgList[slotName or "noSlot"] or {}
-				groupCfgList[slotName or "noSlot"][group] = groupCfgList[slotName or "noSlot"][group] or {
+				local groupCfg = {
 					slotName = slotName,
 					propertyModList = env.modDB:Tabulate("LIST", {slotName = slotName}, "GemProperty")
 				}
-				local groupCfg = groupCfgList[slotName or "noSlot"][group]
-				local propertyModList = groupCfg.propertyModList
-				local targetListList = {}
-				if groupCfg.slotName then
-					supportLists[groupCfg.slotName] = supportLists[groupCfg.slotName] or {}
-					supportLists[groupCfg.slotName][group] = supportLists[groupCfg.slotName][group] or {}
-					t_insert(targetListList, supportLists[groupCfg.slotName][group])
+				cfgByGroup[group] = groupCfg
+				-- Supports are also looked up by slot for item skills and cross-linked groups.
+				local targetList = { }
+				if slotName then
+					supportLists[slotName] = supportLists[slotName] or {}
+					supportLists[slotName][group] = targetList
 				else
-					supportLists[group] = supportLists[group] or {}
-					t_insert(targetListList, supportLists[group])
+					supportLists[group] = targetList
 				end
 
 				local function addExtraSupports(value, grantedEffect, level)
@@ -1804,16 +1828,14 @@ function calcs.initEnv(build, mode, override, specEnv, queryObserver)
 						grantedEffect = fromItemReplacements[grantedEffect]
 					end
 					if grantedEffect then
-						for _, targetList in ipairs(targetListList) do
-							addBestSupport({
-								grantedEffect = grantedEffect,
-								gemData = env.data.gems[env.data.gemForBaseName[grantedEffect.name:lower()] or env.data.gemForBaseName[(grantedEffect.name .. " Support"):lower()]],
-								level = level or value.level,
-								appliesToGrantedSkills = value and value.appliesToGrantedSkills,
-								quality = 0,
-								enabled = true,
-							}, targetList, env.mode)
-						end
+						addBestSupport({
+							grantedEffect = grantedEffect,
+							gemData = env.data.gems[env.data.gemForBaseName[grantedEffect.name:lower()] or env.data.gemForBaseName[(grantedEffect.name .. " Support"):lower()]],
+							level = level or value.level,
+							appliesToGrantedSkills = value and value.appliesToGrantedSkills,
+							quality = 0,
+							enabled = true,
+						}, targetList, env.mode)
 					end
 				end
 
@@ -1865,21 +1887,7 @@ function calcs.initEnv(build, mode, override, specEnv, queryObserver)
 								gemInstance.supportEffect = supportEffect
 							end
 							if gemInstance.gemData then
-								local playerItems = env.player.itemList
-								local socketedIn = playerItems[groupCfg.slotName] and playerItems[groupCfg.slotName].sockets and playerItems[groupCfg.slotName].sockets[gemIndex]
-								supportEffect.gemCfg = copyTable(groupCfg, true)
-								supportEffect.gemCfg.socketColor = socketedIn and socketedIn.color
-								supportEffect.gemCfg.socketNum = gemIndex
-								applyGemMods(supportEffect, socketedIn and env.modDB:Tabulate("LIST", supportEffect.gemCfg, "GemProperty") or propertyModList)
-								gemInstance.reqOverride = supportEffect.req
-								if not processedSockets[gemInstance] then
-									processedSockets[gemInstance] = true
-									applySocketMods(env, gemInstance.gemData, groupCfg, gemIndex, playerItems[groupCfg.slotName] and playerItems[groupCfg.slotName].name)
-									-- Keep track of the gem count for each color socketed in this group
-									groupCfg.intelligenceGems = (groupCfg.intelligenceGems or 0) + (gemInstance.gemData.tags.intelligence and 1 or 0)
-									groupCfg.dexterityGems = (groupCfg.dexterityGems or 0) + (gemInstance.gemData.tags.dexterity and 1 or 0)
-									groupCfg.strengthGems = (groupCfg.strengthGems or 0) + (gemInstance.gemData.tags.strength and 1 or 0)
-								end
+								applySocketedGemMods(env, supportEffect, groupCfg, gemIndex, processedSockets)
 							end
 							-- Validate support gem level in case there is no active skill (and no full calculation)
 							calcLib.validateGemLevel(supportEffect)
@@ -1888,9 +1896,7 @@ function calcs.initEnv(build, mode, override, specEnv, queryObserver)
 							-- support parts of skill gems are still allowed as
 							-- the above only affects support gems.
 							or (gemInstance.gemData and not gemInstance.gemData.grantedEffect.support) then
-								for _, targetList in ipairs(targetListList) do
-									addBestSupport(supportEffect, targetList, env.mode)
-								end
+								addBestSupport(supportEffect, targetList, env.mode)
 							end
 						end
 						if gemInstance.gemData then
@@ -1905,20 +1911,13 @@ function calcs.initEnv(build, mode, override, specEnv, queryObserver)
 		end
 
 		-- Process active skills adding the applicable supports
-		local socketGroupSkillListList = { }
+		local skillsByGroup = { }
 		for index, group in ipairs(build.skillsTab.socketGroupList) do
 			if index == env.mainSocketGroup or (group.enabled and group.slotEnabled) then
-				local isTreeSkill = not group.slot and group.source and group.source:lower():find("tree")
-				local slotName = group.slot and group.slot:gsub(" Swap", "") or (isTreeSkill and "Passive Tree") or nil
-				groupCfgList[slotName or "noSlot"][group] = groupCfgList[slotName or "noSlot"][group] or {
-					slotName = slotName,
-					propertyModList = env.modDB:Tabulate("LIST", {slotName = slotName}, "GemProperty")
-				}
-				local groupCfg = groupCfgList[slotName or "noSlot"][group]
-				local propertyModList = groupCfg.propertyModList
-				socketGroupSkillListList[slotName or "noSlot"] = socketGroupSkillListList[slotName or "noSlot"] or {}
-				socketGroupSkillListList[slotName or "noSlot"][group] = socketGroupSkillListList[slotName or "noSlot"][group] or {}
-				local socketGroupSkillList = socketGroupSkillListList[slotName or "noSlot"][group]
+				local groupCfg = cfgByGroup[group]
+				local slotName = groupCfg.slotName
+				local socketGroupSkillList = { }
+				skillsByGroup[group] = socketGroupSkillList
 				local slotHasActiveSkill = false
 
 				-- Create active skills
@@ -1943,21 +1942,7 @@ function calcs.initEnv(build, mode, override, specEnv, queryObserver)
 									gemData = gemInstance.gemData,
 								}
 								if gemInstance.gemData then
-									local playerItems = env.player.itemList
-									local socketedIn = playerItems[groupCfg.slotName] and playerItems[groupCfg.slotName].sockets and playerItems[groupCfg.slotName].sockets[gemIndex]
-									activeEffect.gemCfg = copyTable(groupCfg, true)
-									activeEffect.gemCfg.socketColor = socketedIn and socketedIn.color
-									activeEffect.gemCfg.socketNum = gemIndex
-									applyGemMods(activeEffect, socketedIn and env.modDB:Tabulate("LIST", activeEffect.gemCfg, "GemProperty") or propertyModList)
-									gemInstance.reqOverride = activeEffect.req
-									if not processedSockets[gemInstance] then
-										processedSockets[gemInstance] = true
-										applySocketMods(env, gemInstance.gemData, groupCfg, gemIndex, playerItems[groupCfg.slotName] and playerItems[groupCfg.slotName].name)
-										-- Keep track of the gem count for each color socketed in this group
-										groupCfg.intelligenceGems = (groupCfg.intelligenceGems or 0) + (gemInstance.gemData.tags.intelligence and 1 or 0)
-										groupCfg.dexterityGems = (groupCfg.dexterityGems or 0) + (gemInstance.gemData.tags.dexterity and 1 or 0)
-										groupCfg.strengthGems = (groupCfg.strengthGems or 0) + (gemInstance.gemData.tags.strength and 1 or 0)
-									end
+									applySocketedGemMods(env, activeEffect, groupCfg, gemIndex, processedSockets)
 								end
 								if env.mode == "MAIN" then
 									gemInstance.displayEffect = activeEffect
@@ -2039,17 +2024,9 @@ function calcs.initEnv(build, mode, override, specEnv, queryObserver)
 
 		-- Process calculated active skill lists
 		for index, group in ipairs(build.skillsTab.socketGroupList) do
-			local isTreeSkill = not group.slot and group.source and group.source:lower():find("tree")
-			local slotName = group.slot and group.slot:gsub(" Swap", "") or (isTreeSkill and "Passive Tree") or nil
-			socketGroupSkillListList[slotName or "noSlot"] = socketGroupSkillListList[slotName or "noSlot"] or {}
-			socketGroupSkillListList[slotName or "noSlot"][group] = socketGroupSkillListList[slotName or "noSlot"][group] or {}
-			local socketGroupSkillList = socketGroupSkillListList[slotName or "noSlot"][group]
+			local socketGroupSkillList = skillsByGroup[group] or { }
 			if index == env.mainSocketGroup or (group.enabled and group.slotEnabled) then
-				groupCfgList[slotName or "noSlot"][group] = groupCfgList[slotName or "noSlot"][group] or {
-					slotName = slotName,
-					propertyModList = env.modDB:Tabulate("LIST", {slotName = slotName}, "GemProperty")
-				}
-				local groupCfg = groupCfgList[slotName or "noSlot"][group]
+				local groupCfg = cfgByGroup[group]
 				for _, value in ipairs(env.modDB:List(groupCfg, "GroupProperty")) do
 					env.player.modDB:AddMod(modLib.setSource(value.value, groupCfg.slotName or ""))
 				end
