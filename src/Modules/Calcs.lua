@@ -235,17 +235,16 @@ function calcs.getFullDPSPowerCalculator(build, calculate)
 	end
 end
 
-function calcs.calcFullDPS(build, mode, override, specEnv, queryObserver)
-	local fullEnv, cachedPlayerDB, cachedEnemyDB, cachedMinionDB
-	if specEnv and specEnv.preparedEnv then
-		fullEnv = specEnv.preparedEnv
-		cachedPlayerDB, cachedEnemyDB, cachedMinionDB = specEnv.cachedPlayerDB, specEnv.cachedEnemyDB, specEnv.cachedMinionDB
-	else
-		fullEnv, cachedPlayerDB, cachedEnemyDB, cachedMinionDB = calcs.initEnv(build, mode, override, specEnv, queryObserver)
+local function hasFullDPSGroup(build)
+	for _, group in ipairs(build.skillsTab.socketGroupList) do
+		if group.includeInFullDPS then
+			return true
+		end
 	end
-	fullEnv.triggerSourceCache = mode == "CALCULATOR" and (specEnv and specEnv.triggerSourceCache or { }) or nil
-	local usedEnv = nil
+	return false
+end
 
+function calcs.calcFullDPS(build, mode, override, specEnv, queryObserver)
 	local fullDPS = {
 		combinedDPS = 0,
 		TotalDotDPS = 0,
@@ -261,6 +260,19 @@ function calcs.calcFullDPS(build, mode, override, specEnv, queryObserver)
 		dotDPS = 0,
 		cullingMulti = 0
 	}
+
+	local fullEnv, cachedPlayerDB, cachedEnemyDB, cachedMinionDB
+	if specEnv and specEnv.preparedEnv then
+		fullEnv = specEnv.preparedEnv
+		cachedPlayerDB, cachedEnemyDB, cachedMinionDB = specEnv.cachedPlayerDB, specEnv.cachedEnemyDB, specEnv.cachedMinionDB
+	elseif mode == "CALCULATOR" and not hasFullDPSGroup(build) then
+		-- Only MAIN can add socket groups. No calculator skill can contribute here.
+		return fullDPS
+	else
+		fullEnv, cachedPlayerDB, cachedEnemyDB, cachedMinionDB = calcs.initEnv(build, mode, override, specEnv, queryObserver)
+	end
+	fullEnv.triggerSourceCache = mode == "CALCULATOR" and (specEnv and specEnv.triggerSourceCache or { }) or nil
+	local usedEnv = nil
 
 	local bleedSource = ""
 	local corruptingBloodSource = ""
@@ -463,7 +475,8 @@ function calcs.buildActiveSkill(env, mode, skill, targetUUID, limitedProcessingF
 	if reusable then
 		sourceCache.rejectedEnv = nil
 	end
-	local fullEnv, cachedPlayerDB, cachedEnemyDB, cachedMinionDB = calcs.initEnv(env.build, mode, env.override, reusable, env.queryObserver)
+	local setup = reusable or (not sourceCache and { skipBaseSnapshot = true })
+	local fullEnv, cachedPlayerDB, cachedEnemyDB, cachedMinionDB = calcs.initEnv(env.build, mode, env.override, setup, env.queryObserver)
 	fullEnv.buildBreakdown = false
 	fullEnv.triggerSourceCost = minimumCost
 
@@ -494,6 +507,33 @@ function calcs.buildActiveSkill(env, mode, skill, targetUUID, limitedProcessingF
 	ConPrintf("[calcs.buildActiveSkill] Failed to process skill: " .. skill.activeEffect.grantedEffect.name)
 end
 
+-- A cost warning does not need a second damage calculation or a retained
+-- environment. Use the already reconciled socket groups without replacing
+-- MAIN's display lists. Nested trigger sources still require complete results.
+local function getSkillCosts(env, skill, index)
+	local uuid = cacheSkillUUID(skill, env)
+	local cached = GlobalCache.cachedData[env.mode][uuid]
+	if cached then
+		return cached.Env.player.output, cached.Env.player.mainSkill.skillData
+	end
+
+	local probe = calcs.initEnv(env.build, "CALCULATOR", env.override, { skipBaseSnapshot = true })
+	local target = probe.player.activeSkillList[index]
+	if not target or cacheSkillUUID(target, probe) ~= uuid then
+		-- Fall back to the full UUID search if the groups changed during setup.
+		calcs.buildActiveSkill(env, env.mode, skill, uuid)
+		cached = GlobalCache.cachedData[env.mode][uuid]
+		if cached then
+			return cached.Env.player.output, cached.Env.player.mainSkill.skillData
+		end
+		return
+	end
+	probe.mode = env.mode
+	probe.player.mainSkill = target
+	calcs.perform(probe, true, "SkillCosts")
+	return probe.player.output, target.skillData
+end
+
 -- Build output for display in the side bar or calcs tab
 function calcs.buildOutput(build, mode)
 	-- Build output for selected main skill
@@ -511,20 +551,17 @@ function calcs.buildOutput(build, mode)
 	env.player.output.FullDotDPS = fullDPS.TotalDotDPS
 
 	if mode == "MAIN" then
-		for _, skill in ipairs(env.player.activeSkillList) do
-			local uuid = cacheSkillUUID(skill, env)
-			if not GlobalCache.cachedData[mode][uuid] then
-				calcs.buildActiveSkill(env, mode, skill, uuid)
-			end
-			if GlobalCache.cachedData[mode][uuid] then
+		for index, skill in ipairs(env.player.activeSkillList) do
+			local costs, skillData = getSkillCosts(env, skill, index)
+			if costs then
 				output.EnergyShieldProtectsMana = env.modDB:Flag(nil, "EnergyShieldProtectsMana")
 				for pool, costResource in pairs({["LifeUnreserved"] = "LifeCost", ["ManaUnreserved"] = "ManaCost", ["Rage"] = "RageCost", ["EnergyShield"] = "ESCost"}) do
-					local cachedCost = GlobalCache.cachedData[mode][uuid].Env.player.output[costResource]
+					local cachedCost = costs[costResource]
 					if cachedCost then
 						local totalPool = (output.EnergyShieldProtectsMana and costResource == "ManaCost" and output["EnergyShield"] or 0) + (output[pool] or 0)
 						if totalPool < cachedCost then
 							local rawPool = pool:gsub("Unreserved$", "")
-							local reservation = GlobalCache.cachedData[mode][uuid].Env.player.mainSkill and GlobalCache.cachedData[mode][uuid].Env.player.mainSkill.skillData[rawPool .. "ReservedPercent"]
+							local reservation = skillData[rawPool .. "ReservedPercent"]
 							-- Skill has both cost and reservation check if there's available pool for raw cost before reservation
 							if not reservation or (reservation and (totalPool + m_ceil((output[rawPool] or 0) * reservation / 100)) < cachedCost) then
 								if env.player.mainSkill and env.player.mainSkill.activeEffect.grantedEffect.name == skill.activeEffect.grantedEffect.name then
@@ -537,7 +574,7 @@ function calcs.buildOutput(build, mode)
 					end
 				end
 				for pool, costResource in pairs({["LifeUnreservedPercent"] = "LifePercentCost", ["ManaUnreservedPercent"] = "ManaPercentCost"}) do
-					local cachedCost = GlobalCache.cachedData[mode][uuid].Env.player.output[costResource]
+					local cachedCost = costs[costResource]
 					if cachedCost then
 						if (output[pool] or 0) < cachedCost then
 							output[costResource.."PercentCostWarningList"] = output[costResource.."PercentCostWarningList"] or {}

@@ -3925,8 +3925,12 @@ function calcs.perform(env, skipEHP, stopAfterPlayerStat)
 	end
 
 	calcs.triggers(env, env.player)
-	if not calcs.mirages(env) and calcs.offence(env, env.player, env.player.mainSkill) == false then
+	local costsOnly = stopAfterPlayerStat == "SkillCosts"
+	if not calcs.mirages(env) and calcs.offence(env, env.player, env.player.mainSkill, costsOnly) == false then
 		return false -- Rejected trigger-source probes are never cached
+	end
+	if costsOnly then
+		return
 	end
 
 	if env.minion then
