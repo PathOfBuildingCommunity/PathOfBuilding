@@ -341,6 +341,15 @@ function calcs.calcTotemLife(env, activeSkill)
 	return life, lifeMod
 end
 
+-- Keep explosion damage in sync with the corpse creator's Calcs breakdown.
+-- https://poedb.tw/us/Unearth
+local function calcCorpseLife(env, skill)
+	local level = skill.skillModList:Sum("BASE", skill.skillCfg, "CorpseLevel")
+	local base = env.data.monsterLifeTable[level] * (env.data.monsterVarietyLifeMult[skill.skillData.corpseMonsterVariety] or 1) * (env.data.mapLevelLifeMult[env.enemyLevel] or 1)
+	local inc = 1 + skill.skillModList:Sum("INC", skill.skillCfg, "CorpseLife") / 100
+	return base * inc, level, base, inc
+end
+
 -- Performs all offensive calculations
 ---@param env Env
 ---@param actor Actor
@@ -1467,10 +1476,7 @@ function calcs.offence(env, actor, activeSkill)
 	end
 
 	if skillFlags.corpse then
-		output.CorpseLevel = skillModList:Sum("BASE", skillCfg, "CorpseLevel")
-		output.BaseCorpseLife = env.data.monsterLifeTable[output.CorpseLevel or 1] * (env.data.monsterVarietyLifeMult[skillData.corpseMonsterVariety] or 1) * (env.data.mapLevelLifeMult[env.enemyLevel] or 1)
-		output.CorpseLifeInc = 1 + (skillModList:Sum("INC", skillCfg, "CorpseLife") or 0) / 100
-		output.CorpseLife = output.BaseCorpseLife * output.CorpseLifeInc
+		output.CorpseLife, output.CorpseLevel, output.BaseCorpseLife, output.CorpseLifeInc = calcCorpseLife(env, activeSkill)
 		if breakdown then
 			breakdown.CorpseLife = {
 				s_format("%d ^8(base life of a level %d monster)", env.data.monsterLifeTable[output.CorpseLevel or 1], output.CorpseLevel or "n/a"),
@@ -1928,9 +1934,23 @@ function calcs.offence(env, actor, activeSkill)
 	-- Handle corpse and enemy explosions
 	local monsterLife = skillData.corpseLife or (env.enemyLevel and data.monsterLifeTable[env.enemyLevel] or 100)
 	if skillData.explodeCorpse and (skillData.corpseLife or env.enemyLevel) then
+		local unearthLife
+		if env.configInput.useUnearthCorpseLife and actor == env.player then
+			for _, skill in ipairs(actor.activeSkillList) do
+				if skill.activeEffect.grantedEffect.id == "Unearth" and not skill.skillFlags.disable then
+					local life = calcCorpseLife(env, skill)
+					unearthLife = m_max(unearthLife or 0, life)
+				end
+			end
+		end
+		output.CorpseLife = unearthLife or monsterLife
+		if breakdown then
+			local source = unearthLife and "Unearth" or (skillData.corpseLife and "Enemy Corpse Life" or "enemy level")
+			breakdown.CorpseLife = { s_format("%.0f ^8(%s)", output.CorpseLife, source) }
+		end
 		local damageType = skillData.corpseExplosionDamageType or "Fire"
-		skillData[damageType.."BonusMin"] = monsterLife * ( skillData.corpseExplosionLifeMultiplier or skillData.selfFireExplosionLifeMultiplier )
-		skillData[damageType.."BonusMax"] = monsterLife * ( skillData.corpseExplosionLifeMultiplier or skillData.selfFireExplosionLifeMultiplier )
+		skillData[damageType.."BonusMin"] = output.CorpseLife * ( skillData.corpseExplosionLifeMultiplier or skillData.selfFireExplosionLifeMultiplier )
+		skillData[damageType.."BonusMax"] = output.CorpseLife * ( skillData.corpseExplosionLifeMultiplier or skillData.selfFireExplosionLifeMultiplier )
 	end
 	if skillFlags.monsterExplode then
 		for _, damageType in ipairs(dmgTypeList) do

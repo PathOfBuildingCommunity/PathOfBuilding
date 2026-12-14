@@ -60,3 +60,67 @@ describe("Cremation of Exhuming", function()
 		end)
 	end
 end)
+
+describe("Corpse life for explosions", function()
+	before_each(function()
+		newBuild()
+	end)
+
+	local function calculate(group, useUnearth)
+		build.mainSocketGroup = group
+		build.configTab.input.detonateDeadCorpseLife = 12345
+		build.configTab.input.useUnearthCorpseLife = useUnearth
+		build.configTab:BuildModList()
+		build.buildFlag = true
+		runCallback("OnFrame")
+		return build.calcsTab.mainOutput
+	end
+
+	it("uses the highest enabled Unearth life only when requested and falls back when disabled", function()
+		build.skillsTab:PasteSocketGroup("Detonate Dead 20/0  1\n")
+		build.skillsTab.socketGroupList[1].gemList[1].skillPart = 2
+		build.skillsTab:PasteSocketGroup("Unearth 20/20  1\n")
+		build.skillsTab:PasteSocketGroup("Unearth 10/0  1\n")
+		build.configTab.input.customMods = "Unearth Spawns corpses with +5 Level"
+		local high = calculate(2, false).CorpseLife
+		local low = calculate(3, false).CorpseLife
+		assert.is_true(high > low)
+		local manual = calculate(1, false)
+		assert.are.equal(12345, manual.CorpseLife)
+		local automatic = calculate(1, true)
+		assert.are.equal(high, automatic.CorpseLife)
+		assert.is_true(automatic.AverageDamage > manual.AverageDamage)
+		build.skillsTab.socketGroupList[2].enabled = false
+		assert.are.equal(low, calculate(1, true).CorpseLife)
+		build.skillsTab.socketGroupList[3].enabled = false
+		assert.are.equal(12345, calculate(1, true).CorpseLife)
+	end)
+
+	it("previews the effect of a helmet on both the geyser rate and Unearth life", function()
+		build.skillsTab:PasteSocketGroup("Cremation of Exhuming 20/0  1\n")
+		local group = build.skillsTab.socketGroupList[1]
+		group.gemList[1].skillPart = 3
+		group.includeInFullDPS = true
+		build.skillsTab:PasteSocketGroup("Unearth 20/0  1\n")
+		local base = calculate(1, true)
+		local helmet = new("Item"):Item("Rarity: RARE\nTest Helmet\nEzomyte Burgonet\nCremation can have up to 1 additional Geyser at a time\nUnearth Spawns corpses with +5 Level")
+		local calc = build.calcsTab:GetMiscCalculator()
+		local preview = calc({ repSlotName = "Helmet", repItem = helmet }, true)
+		assert.are.equal(base.HitSpeed * 2, preview.HitSpeed)
+		assert.is_true(preview.CorpseLife > base.CorpseLife)
+		assert.is_true(preview.FullDPS > base.FullDPS * 2)
+		assert.are.equal(base.FullDPS, calc({ }, true).FullDPS)
+	end)
+
+	it("updates a geyser hit when Unearth quality changes", function()
+		build.skillsTab:PasteSocketGroup("Cremation of Exhuming 20/0  1\n")
+		build.skillsTab.socketGroupList[1].gemList[1].skillPart = 3
+		build.skillsTab:PasteSocketGroup("Unearth 20/0  1\n")
+		local damage = calculate(1, true).AverageDamage
+		build.skillsTab.socketGroupList[2].gemList[1].quality = 20
+		local life = calculate(2, true).CorpseLife
+		local output = calculate(1, true)
+		assert.are.equal(life, output.CorpseLife)
+		assert.is_true(output.AverageDamage > damage)
+	end)
+end)
