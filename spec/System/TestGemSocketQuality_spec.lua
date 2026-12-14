@@ -251,4 +251,62 @@ describe("TestGemSocketQuality", function()
 		assert.is_false(groupForSlot("Body Armour").gemList[2].matchesSocket)
 		assert.is_nil(supportQualityDamageMod())
 	end)
+
+	describe("passive power comparisons", function()
+		local player, enemy
+
+		before_each(function()
+			equipBody("B-R-B")
+			build.skillsTab:PasteSocketGroup("Slot: Body Armour\nFireball 10/0  1\nControlled Destruction 10/0  1\n")
+			runCallback("OnFrame")
+			local env
+			env, player, enemy = build.calcsTab.calcs.initEnv(build, "CALCULATOR")
+		end)
+
+		local function prepare()
+			return build.calcsTab.calcs.initEnv(build, "CALCULATOR", { addNodes = { } }, {
+				cachedPlayerDB = player, cachedEnemyDB = enemy,
+			})
+		end
+
+		it("looks up slot-wide gem properties once for both active and support gems", function()
+			player:NewMod("GemProperty", "LIST", { key = "level", value = 1, keyword = "active skill" }, "Test",
+				{ type = "SocketedIn", slotName = "Body Armour" })
+			local tabulate = player.TabulateInternal
+			local lookups = 0
+			function player:TabulateInternal(context, result, modType, cfg, flags, keywordFlags, source, ...)
+				if (...) == "GemProperty" and cfg.slotName == "Body Armour" then
+					lookups = lookups + 1
+				end
+				return tabulate(self, context, result, modType, cfg, flags, keywordFlags, source, ...)
+			end
+			local skill = prepare().player.mainSkill
+			assert.are.equal(11, skill.activeEffect.level)
+			assert.are.equal(10, skill.effectList[2].level)
+			assert.are.equal(1, lookups)
+		end)
+
+		it("rechecks the socket position and colour for each candidate", function()
+			local tag = { type = "SocketedIn", slotName = "Body Armour", sockets = { 2 } }
+			player:NewMod("GemProperty", "LIST", { key = "level", value = 1, keyword = "all" }, "Test", tag)
+			local skill = prepare().player.mainSkill
+			assert.are.equal(10, skill.activeEffect.level)
+			assert.are.equal(11, skill.effectList[2].level)
+
+			tag.sockets = nil
+			tag.socketColor = "B"
+			skill = prepare().player.mainSkill
+			assert.are.equal(11, skill.activeEffect.level)
+			assert.are.equal(10, skill.effectList[2].level)
+		end)
+
+		it("sees properties granted by a support socket before processing the active gem", function()
+			local property = modLib.createMod("GemProperty", "LIST", { key = "level", value = 1, keyword = "all" }, "Test")
+			player:NewMod("SocketProperty", "LIST", { value = property }, "Test",
+				{ type = "SocketedIn", slotName = "Body Armour", sockets = { 2 } })
+			local skill = prepare().player.mainSkill
+			assert.are.equal(11, skill.activeEffect.level)
+			assert.are.equal(10, skill.effectList[2].level)
+		end)
+	end)
 end)

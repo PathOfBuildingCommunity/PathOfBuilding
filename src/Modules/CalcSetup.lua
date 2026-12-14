@@ -1923,7 +1923,10 @@ function calcs.initEnv(build, mode, override, specEnv, queryObserver)
 				env.reportCache.skillPrep = skillPrep
 			end
 		end
-		local slotProperties = skillPrep and hasOnlySlotProperties(env.modDB)
+		-- Slot-only lookups are also safe for ordinary comparisons without a report cache.
+		-- Observed passes still need to record each socket dependency.
+		local slotProperties = mode == "CALCULATOR" and not env.queryObserver
+			and (override.addNodes or override.removeNodes) and hasOnlySlotProperties(env.modDB)
 
 		-- Process supports and put them into the correct buckets
 		env.crossLinkedSupportGroups = {}
