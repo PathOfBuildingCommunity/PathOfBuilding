@@ -67,12 +67,12 @@ local function mergeBuff(src, destTable, destKey)
 	end
 end
 
--- Cinderswallow Urn and magic utility flasks share these benchcraft suffixes.
+-- Cinderswallow Urn and magic utility flasks share these crafted suffixes.
 -- Only the strongest effect of a shared flask suffix applies.
 -- https://poedb.tw/us/Cinderswallow_Urn
 -- https://poedb.tw/us/Utility_Flasks
 -- https://poedb.tw/us/Flasks#CommunityWiki
-local cinderswallowBenchcraftMods = {
+local sharedFlaskSuffixMods = {
 	LifeRegenPercent = true,
 	AvoidStun = true,
 	LootRarity = true,
@@ -94,7 +94,7 @@ local function groupFlaskMods(item, modList, isUtilityFlask)
 	local groups = { [key] = {} }
 	for _, mod in ipairs(modList) do
 		local modKey = key
-		if cinderswallowBenchcraftMods[mod.name] then
+		if sharedFlaskSuffixMods[mod.name] then
 			modKey = "Flask Suffix:" .. modLib.formatModParams(mod)
 			groups[modKey] = groups[modKey] or {}
 		end
