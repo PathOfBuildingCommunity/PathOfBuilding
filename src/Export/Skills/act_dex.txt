@@ -809,9 +809,32 @@ return function(skills, mod, flag, skill)
 
 #skill CremationAltX
 #flags spell projectile area
-	preDamageFunc = function(activeSkill, output)
-		if activeSkill.skillPart == 1 then
-			activeSkill.skillData.hitTimeOverride = activeSkill.skillData.cremationFireRate / (1 + (activeSkill.skillData.cremationFireRateIncrease or 0))
+	initialFunc = function(activeSkill, output, breakdown)
+		if activeSkill.skillPart == 2 then
+			return
+		end
+		-- Set the geyser timer before Unleash counts repeats of the placement cast.
+		local skillData = activeSkill.skillData
+		skillData.hitTimeOverride = skillData.cremationFireRate / (1 + (skillData.cremationFireRateIncrease or 0))
+		if activeSkill.skillPart == 3 then
+			-- Count spell projectiles without applying spell or projectile damage to the corpse hit.
+			-- https://poedb.tw/us/Cremation_of_Exhuming
+			local cfg = copyTable(activeSkill.skillCfg, true)
+			cfg.flags = bit.bor(cfg.flags, ModFlag.Spell, ModFlag.Projectile)
+			cfg.keywordFlags = bit.bor(cfg.keywordFlags, KeywordFlag.Spell)
+			cfg.skillPart = 1
+			local projectiles = calcLib.projectileCount(activeSkill.skillModList, cfg)
+			local geysers = activeSkill.skillModList:Sum("BASE", activeSkill.skillCfg, "GeyserLimit")
+			output.GeyserExplosions = geysers * projectiles
+			output.GeyserVolleyRate = 1 / skillData.hitTimeOverride
+			skillData.hitTimeOverride = skillData.hitTimeOverride / output.GeyserExplosions
+			if breakdown then
+				breakdown.GeyserExplosions = {
+					string.format("%d ^8(projectiles per geyser)", projectiles),
+					string.format("x %d ^8(maximum active geysers)", geysers),
+					string.format("= %d ^8(with a nearby corpse for each projectile)", output.GeyserExplosions),
+				}
+			end
 		end
 	end,
 	parts = {
@@ -826,8 +849,17 @@ return function(skills, mod, flag, skill)
 			cast =  true,
 			projectile = false,
 		},
+		{
+			name = "Geyser Corpse Explosions",
+			spell = false,
+			cast = true,
+			projectile = false,
+		},
 	},
 	statMap = {
+		["corpse_erruption_base_maximum_number_of_geyers"] = {
+			mod("GeyserLimit", "BASE", nil),
+		},
 		["cremation_base_fires_projectile_every_x_ms"] = {
 			skill("cremationFireRate", nil),
 			div = 1000
@@ -840,7 +872,7 @@ return function(skills, mod, flag, skill)
 		}
 	},
 #baseMod skill("radius", 15)
-#baseMod skill("explodeCorpse", true, { type = "SkillPart", skillPart = 2 })
+#baseMod skill("explodeCorpse", true, { type = "SkillPart", skillPartList = { 2, 3 } })
 #mods
 
 #skill CremationAltY
