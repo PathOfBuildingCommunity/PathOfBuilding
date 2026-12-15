@@ -4520,7 +4520,6 @@ skills["CremationAltX"] = {
 		},
 	},
 	statMap = {
-		-- Keep the game's spelling of this stat ID. cspell:ignore erruption geyers
 		["corpse_erruption_base_maximum_number_of_geyers"] = {
 			mod("GeyserLimit", "BASE", nil),
 		},
