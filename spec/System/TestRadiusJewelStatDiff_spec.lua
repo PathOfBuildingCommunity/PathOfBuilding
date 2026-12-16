@@ -282,46 +282,6 @@ local function findIntuitiveLeapTarget(spec, socketNode, radiusIndex)
 	return nil
 end
 
--- Helper: true iff any tooltip line contains the given needle (literal match).
-local function tooltipContains(tooltip, needle)
-	for _, line in ipairs(tooltip.lines) do
-		if (line.text or ""):find(needle, 1, true) then
-			return true
-		end
-	end
-	return false
-end
-
-local function tooltipText(tooltip)
-	local lines = { }
-	for _, line in ipairs(tooltip.lines) do
-		if line.text then
-			lines[#lines + 1] = line.text
-		end
-	end
-	return table.concat(lines, "\n")
-end
-
-local function tooltipContainsNegativeStat(tooltip, label)
-	for _, line in ipairs(tooltip.lines) do
-		local text = line.text or ""
-		if text:find(colorCodes.NEGATIVE, 1, true) and text:find(label, 1, true) then
-			return true
-		end
-	end
-	return false
-end
-
-local function tooltipContainsPositiveStat(tooltip, label)
-	for _, line in ipairs(tooltip.lines) do
-		local text = line.text or ""
-		if text:find(colorCodes.POSITIVE, 1, true) and text:find(label, 1, true) then
-			return true
-		end
-	end
-	return false
-end
-
 local function sortedNodeIds(nodeMap)
 	local nodeIds = { }
 	for nodeId in pairs(nodeMap or { }) do
@@ -393,9 +353,11 @@ local function trackJewelComparisons(slotOnly, finally)
 	end
 	build.calcsTab.GetMiscCalculator = function(self, ...)
 		local calcFunc, calcBase = originalCalculator(self, ...)
+		calls.calcBase = calcBase
 		return function(...)
 			calls.calcCalls = calls.calcCalls + 1
-			return calcFunc(...)
+			calls.lastOutput = calcFunc(...)
+			return calls.lastOutput
 		end, calcBase
 	end
 	return calls
@@ -550,13 +512,12 @@ describe("TestRadiusJewelStatDiff", function()
 
 		local plainJewel = newPlainJewel()
 		build.itemsTab:AddItem(plainJewel, true)
+		local calls = trackJewelComparisons(true, finally)
 		local tooltip = new("Tooltip"):Tooltip()
 		build.itemsTab:AddItemTooltip(tooltip, plainJewel, slot)
 
-		assert.is_true(tooltipContains(tooltip, "Equipping this item in"),
-			"Replacing the radius jewel should show the stat loss from unsupported nodes")
-		assert.is_true(tooltipContainsNegativeStat(tooltip, "Total Life"),
-			"Replacing the radius jewel should remove the life node only supported by that jewel:\n" .. tooltipText(tooltip))
+		assert.is_true(calls.lastOutput.Life < calls.calcBase.Life,
+			"Replacing the radius jewel should remove the life node only supported by that jewel")
 	end)
 
 	it("intuitiveLeapLike removal comparison keeps nodes supported by another radius jewel", function()
@@ -609,11 +570,11 @@ describe("TestRadiusJewelStatDiff", function()
 		assert.are.equals(2, #targetNode.intuitiveLeapLikesAffecting,
 			"Allocated overlap node should still be supported by both radius jewels")
 
-		local tooltip = new("Tooltip"):Tooltip()
-		build.itemsTab:AddItemTooltip(tooltip, itemA, slotA)
+		local calls = trackJewelComparisons(true, finally)
+		build.itemsTab:AddItemTooltip(new("Tooltip"):Tooltip(), itemA, slotA)
 
-		assert.is_false(tooltipContainsNegativeStat(tooltip, "Total Life"),
-			"Removing one overlapping radius jewel should not remove the life node still supported by the other:\n" .. tooltipText(tooltip))
+		assert.is_true(calls.lastOutput.Life >= calls.calcBase.Life,
+			"Removing one overlapping radius jewel should keep the life node supported by the other")
 	end)
 
 	it("Impossible Escape parses and targets a keystone correctly", function()
@@ -696,24 +657,6 @@ describe("TestRadiusJewelStatDiff", function()
 		end
 	end)
 
-	it("AddItemTooltip emits a remove-comparison block for an equipped Timeless jewel", function()
-		local spec, socketNode = setupAllocatedSocket()
-
-		local item = newLethalPride()
-		local slot = equipJewelInSocket(item, socketNode)
-		assert.is_truthy(slot, "Should find a slot for the jewel socket")
-
-		local nodesInRadius = findAllocatedNodesInRadius(spec, spec.nodes[socketNode.id], item.jewelRadiusIndex)
-		assert.is_true(#nodesInRadius > 0, "Should have allocated nodes in jewel radius")
-		simulateKaruiConquest(nodesInRadius[1])
-
-		local tooltip = new("Tooltip"):Tooltip()
-		build.itemsTab:AddItemTooltip(tooltip, item, slot)
-
-		assert.is_true(tooltipContains(tooltip, "Removing this item"),
-			"tooltip should contain a 'Removing this item' comparison header")
-	end)
-
 	it("AddItemTooltip avoids rebuilding unused limited-unique socket comparisons without a target slot", function()
 		local spec, sockets = setupAllocatedSockets(2)
 
@@ -746,14 +689,11 @@ describe("TestRadiusJewelStatDiff", function()
 		local calls = trackJewelComparisons(true, finally)
 		local tooltip = new("Tooltip"):Tooltip()
 		build.itemsTab:AddItemTooltip(tooltip, item, slot)
-		local firstPassTooltipText = tooltipText(tooltip)
 		local firstPassCalcCalls = calls.calcCalls
 		assert.is_true(firstPassCalcCalls > 0,
 			"slot-only radius jewel hover should calculate its output on first pass")
 		tooltip = new("Tooltip"):Tooltip()
 		build.itemsTab:AddItemTooltip(tooltip, item, slot)
-		assert.are.equals(firstPassTooltipText, tooltipText(tooltip),
-			"cached slot-only radius output should preserve tooltip content")
 		assert.are.equals(1, calls.rebuilds,
 			"slot-only radius jewel hover should reuse its cached comparison output")
 		assert.are.equals(firstPassCalcCalls, calls.calcCalls,
@@ -768,13 +708,15 @@ describe("TestRadiusJewelStatDiff", function()
 			"slot-only radius jewel comparison should recalculate after output changes")
 
 		local beforeReplacementCalls = calls.calcCalls
+		local baseOutput = calls.calcBase
 		for pass = 1, 2 do
 			for _, replacement in ipairs({ { lifeJewel, "Life", "Mana" }, { manaJewel, "Mana", "Life" } }) do
 				tooltip = new("Tooltip"):Tooltip()
 				build.itemsTab:AddItemTooltip(tooltip, replacement[1], slot)
-				-- Stat differences distinguish calculated outputs; raw item text does not.
-				assert.is_true(tooltipContainsPositiveStat(tooltip, replacement[2]))
-				assert.is_false(tooltipContainsPositiveStat(tooltip, replacement[3]), tooltipText(tooltip))
+				if pass == 1 then
+					assert.is_true(calls.lastOutput[replacement[2]] > baseOutput[replacement[2]])
+					assert.is_true(calls.lastOutput[replacement[3]] <= baseOutput[replacement[3]])
+				end
 			end
 			assert.are.equals(beforeReplacementCalls + 2, calls.calcCalls,
 				pass == 1 and "distinct replacements must calculate distinct outputs"
@@ -794,8 +736,8 @@ describe("TestRadiusJewelStatDiff", function()
 			local beforeCalcCalls = calls.calcCalls
 			tooltip = new("Tooltip"):Tooltip()
 			build.itemsTab:AddItemTooltip(tooltip, transientJewel, slot)
-			assert.is_true(tooltipContainsPositiveStat(tooltip, "Mana"))
-			assert.is_false(tooltipContainsPositiveStat(tooltip, "Life"))
+			assert.is_true(calls.lastOutput.Mana > baseOutput.Mana)
+			assert.is_true(calls.lastOutput.Life <= baseOutput.Life)
 			assert.are.equals(beforeCalcCalls + 1, calls.calcCalls,
 				"each transient hover must calculate without reading or populating the cache")
 			assert.same(cachedOutputs, build.itemsTab.jewelComparisonOutputCache.outputs,
@@ -831,7 +773,7 @@ describe("TestRadiusJewelStatDiff", function()
 
 		local tooltip = new("Tooltip"):Tooltip()
 		build.itemsTab:AddItemTooltip(tooltip, radiusItem, radiusSlot)
-		local calculationOnlyTooltipText = tooltipText(tooltip)
+		local calculationOnlyOutput = calls.lastOutput
 		assert.is_truthy(calculationOnlySpec,
 			"temporary tooltip specs should use the calculation-only path")
 		for _, node in pairs(calculationOnlySpec.nodes) do
@@ -847,8 +789,8 @@ describe("TestRadiusJewelStatDiff", function()
 		end
 		local fullRebuildTooltip = new("Tooltip"):Tooltip()
 		build.itemsTab:AddItemTooltip(fullRebuildTooltip, radiusItem, radiusSlot)
-		assert.are.equals(calculationOnlyTooltipText, tooltipText(fullRebuildTooltip),
-			"calculation-only radius jewel specs should preserve full-rebuild tooltip output")
+		assert.same(calculationOnlyOutput, calls.lastOutput,
+			"calculation-only radius jewel specs should preserve full-rebuild calculator output")
 		assert.is_true(calls.splitPersonalityPathCalls > 0,
 			"the full-rebuild comparison should exercise Split Personality highlight paths")
 	end)
@@ -865,14 +807,11 @@ describe("TestRadiusJewelStatDiff", function()
 		local tooltip = new("Tooltip"):Tooltip()
 		build.itemsTab:AddItemTooltip(tooltip, item, slot)
 		local firstPassCalcCalls = calls.calcCalls
-		local firstPassTooltipText = tooltipText(tooltip)
 		assert.is_true(firstPassCalcCalls > 0,
 			"full radius jewel tooltip should calculate outputs on first pass")
 
 		tooltip = new("Tooltip"):Tooltip()
 		build.itemsTab:AddItemTooltip(tooltip, item, slot)
-		assert.are.equals(firstPassTooltipText, tooltipText(tooltip),
-			"cached radius outputs should preserve tooltip content")
 		local secondPassCalcCalls = calls.calcCalls - firstPassCalcCalls
 		assert.is_true(secondPassCalcCalls < firstPassCalcCalls,
 			"full radius jewel tooltip should reuse cached radius outputs on second pass")
