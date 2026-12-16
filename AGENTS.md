@@ -62,11 +62,15 @@ Before writing a test, search `spec/System/` and read the closest cases. Extend 
 
 **Every new case must meet all three conditions**, even in an existing spec. Explain each to the contributor first.
 
-1. A regression would have significant consequences, such as lost build data or incorrect calculations.
+1. A regression would have significant consequences, such as lost build data, a crash, or a calculation error that materially affects a build's damage or survivability.
 2. Other features, builds, or calculations could break. Name one and explain how.
 3. No existing case can reasonably cover that risk. Identify the closest tests and explain why they fall short.
 
+Establish the expected result independently before writing a calculation test. Derive it from known game mechanics, a manual calculation or verified in-game behavior. Never use PoB's current output as the sole justification for an expected value. If you cannot establish the expected result, explain the uncertainty before writing the test.
+
 Use the smallest example that fails for the original reason and passes after the fix. Check observable behavior. Create a spec file only if none fits.
+
+Keep UI presentation out of regression tests. Avoid assertions about tooltip text, labels, formatting or layout. Test the underlying behavior or calculated values instead.
 
 Prefer testing differences or ratios so unrelated game data updates don't break tests. Check exact values when the value itself matters.
 
