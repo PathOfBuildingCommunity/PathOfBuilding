@@ -1,4 +1,4 @@
-# Contributing to Path of Building for Path of Exile 2
+# Contributing to Path of Building for Path of Exile
 
 ## Pull request authorship
 
