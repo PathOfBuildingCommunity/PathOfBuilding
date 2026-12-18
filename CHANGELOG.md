@@ -1,5 +1,16 @@
 # Changelog
 
+## [beta](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/beta) (2026/12/18)
+
+[Full Changelog](https://github.com/PathOfBuildingCommunity/PathOfBuilding/compare/v2.69.1...beta)
+
+
+## What's Changed
+### Other changes
+- Add Unique generation docs [\#10678](https://github.com/PathOfBuildingCommunity/PathOfBuilding/pull/10678) ([github-actions](https://github.com/github-actions)[bot])
+
+
+
 ## [v2.69.1](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/v2.69.1) (2026/12/06)
 
 [Full Changelog](https://github.com/PathOfBuildingCommunity/PathOfBuilding/compare/v2.69.0...v2.69.1)
