@@ -128,6 +128,9 @@ function TradeQueryRequestsClass:SearchWithQueryWeightAdjusted(realm, league, qu
 	local currentRecursion = 0
 	-- the query is adjusted as the search repeats, so return the final query
 	local function resultCallback(items, errMsg)
+		if items and #items == 0 and previousSearchItems then
+			items = previousSearchItems
+		end
 		return callback(items, errMsg, query)
 	end
 	local function performSearchCallback(response, errMsg)
@@ -199,21 +202,37 @@ function TradeQueryRequestsClass:SearchWithQueryWeightAdjusted(realm, league, qu
 				queryJson.query.stats[1].value.min = (queryJson.query.stats[1].value.min or 0) / 2
 				query = dkjson.encode(queryJson)
 				self:PerformSearch(realm, league, query, performSearchCallback)
-			else -- Search clipped, fetch highest weight item, update query weight and repeat search
-				previousSearchItemIds = response.result
-				previousSearchId = response.id
+			else -- Search clipped, use the highest fetched weight to narrow the next search
 				local firstResultBatch = {unpack(response.result, 1, math.min(#response.result, 10))}
 				self:FetchResults(firstResultBatch, response.id, function(items, errMsg)
 					if errMsg then
 						return resultCallback(nil, errMsg)
 					end
-					previousSearchItems = items
-					local highestWeight = items[1].weight
-					local queryJson = dkjson.decode(query)
-					if not queryJson.query.stats[1].value then
-						queryJson.query.stats[1].value = { min = 0 }
+					local highestWeight
+					for _, item in ipairs(items) do
+						local weight = tonumber(item.weight)
+						if weight and (not highestWeight or weight > highestWeight) then
+							highestWeight = weight
+						end
 					end
-					queryJson.query.stats[1].value.min = (tonumber(highestWeight) + (queryJson.query.stats[1].value.min or 0)) / 2
+					local queryJson = dkjson.decode(query)
+					local weightGroup = queryJson.query.stats[1]
+					local minWeight = weightGroup.value and weightGroup.value.min or 0
+					if not highestWeight or highestWeight <= minWeight then
+						-- The sample is already fetched. Fill the remaining pages from the same search.
+						local remainingIds = {unpack(response.result, #firstResultBatch + 1, math.min(#response.result, self.maxFetchPerSearch))}
+						return self:FetchResults(remainingIds, response.id, function(remainingItems, errMsg)
+							if errMsg then
+								return resultCallback(nil, errMsg)
+							end
+							resultCallback(tableConcat(items, remainingItems))
+						end)
+					end
+					previousSearchItemIds = response.result
+					previousSearchId = response.id
+					previousSearchItems = items
+					weightGroup.value = weightGroup.value or {}
+					weightGroup.value.min = (highestWeight + minWeight) / 2
 					query = dkjson.encode(queryJson)
 					self:PerformSearch(realm, league, query, performSearchCallback)
 				end)
@@ -273,20 +292,29 @@ end
 function TradeQueryRequestsClass:FetchResults(itemHashes, queryId, callback)
 	local quantity_found = math.min(#itemHashes, self.maxFetchPerSearch)
 	local max_block_size = 10
+	local pendingBlocks = math.ceil(quantity_found / max_block_size)
 	local items = {}
+	if pendingBlocks == 0 then
+		return callback(items)
+	end
 	for fetch_block_start = 1, quantity_found, max_block_size do
 		local fetch_block_end = math.min(fetch_block_start + max_block_size - 1, quantity_found)
 		local param_item_hashes = table.concat({unpack(itemHashes, fetch_block_start, fetch_block_end)}, ",")
 		local fetch_url = self.hostName .. "api/trade/fetch/"..param_item_hashes.."?query="..queryId
 		self:FetchResultBlock(fetch_url, function(itemBlock, errMsg)
+			if pendingBlocks == 0 then
+				return
+			end
 			if errMsg then
+				pendingBlocks = 0
 				return callback(nil, errMsg)
 			end
 			for _, item in pairs(itemBlock) do
 				table.insert(items, item)
 			end
-			-- finished fetching item blocks
-			if #items >= quantity_found then
+			-- A successful fetch can return fewer listings than requested.
+			pendingBlocks = pendingBlocks - 1
+			if pendingBlocks == 0 then
 				callback(items)
 			end
 		end)
