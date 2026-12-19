@@ -8,6 +8,43 @@ local m_min = math.min
 local m_max = math.max
 local s_format = string.format
 
+-- Provisional HH numerical model, calibrated against three characters' 2026-11-30
+-- measurements and https://repoe-fork.github.io/mods.json (MonsterMod* records).
+-- Columns: stat, type, Full value, optional flags. Other presets scale Full by coverage.
+-- Coverage is not the HH icon count.
+local headhunterModifiers = {
+	{ "Speed", "INC", 70 },
+	{ "MovementSpeed", "INC", 70 },
+	{ "Accuracy", "INC", 200 },
+	{ "CritChance", "INC", 600 },
+	{ "PhysicalDamageGainAsFire", "BASE", 50 },
+	{ "PhysicalDamageGainAsCold", "BASE", 50 },
+	{ "PhysicalDamageGainAsLightning", "BASE", 50 },
+	{ "NonChaosDamageGainAsChaos", "BASE", 15 },
+	{ "PhysicalDamage", "INC", 40 },
+	{ "AreaOfEffect", "INC", 80 },
+	{ "ProjectileCount", "BASE", 4 },
+	{ "ChainCountMax", "BASE", 2, ModFlag.Projectile },
+	{ "EnemyFreezeChance", "BASE", 25 },
+	{ "Life", "INC", 40 },
+	{ "Evasion", "INC", 100 },
+	{ "PhysicalDamageReduction", "BASE", 50 },
+	{ "FireResist", "BASE", 75 },
+	{ "ColdResist", "BASE", 75 },
+	{ "LightningResist", "BASE", 75 },
+	{ "ChaosResist", "BASE", 60 },
+	{ "SelfIgniteDuration", "INC", -80 },
+	{ "SelfChillEffect", "INC", -80 },
+	{ "SelfShockEffect", "INC", -80 },
+	{ "SelfFreezeDuration", "INC", 80 },
+	{ "LifeGainAsEnergyShield", "BASE", 80 },
+	{ "EnergyShieldRechargeFaster", "INC", 150 },
+	{ "LifeRegenPercent", "BASE", 3 },
+	{ "DamageLifeLeech", "BASE", 100 },
+	{ "LifeLeechRate", "INC", 500 },
+	{ "BlockChance", "BASE", 50 },
+}
+
 local function applyPantheonDescription(tooltip, mode, index, value)
 	tooltip:Clear()
 	if value.val == "None" then
@@ -1014,6 +1051,31 @@ Huge sets the radius to 11.
 	{ var = "minionsOverrideEnduranceCharges", type = "count", label = "# of Endurance Charges (if not maximum):", ifFlag = "haveMinion", ifOption = "minionsUseEnduranceCharges", apply = function(val, modList, enemyModList)
 		modList:NewMod("MinionModifier", "LIST", { mod = modLib.createMod("EnduranceCharges", "OVERRIDE", val, "Config", { type = "Condition", var = "Combat" }) }, "Config")
 	end },
+	{ var = "headhunterBuffPreset", type = "list", label = colorCodes.UNIQUE .. "Headhunter" .. "^7 Power Level:", ifFlag = "Condition:HeadhunterEquipped", defaultIndex = 1,
+		list = {{val="OFF",label="Off"},{val="LOW",label="Low"},{val="MODERATE",label="Medium"},{val="HIGH",label="High"},{val="FULL",label="Full"}},
+		tooltip = "These buffs are an approximation. Power is only sustainable when killing many rare monsters.\n\nLow: 25% + 11 Soul Eater souls.\nMedium: 50% + 22 Soul Eater souls. (recommended)\nHigh: 75% + 33 Soul Eater souls\nFull: 100% + your maximum Soul Eater souls (normally 45).\n\nWith another Soul Eater source, the higher of your configured soul count and this preset is used, up to your maximum souls.\n\nBuffs include: Attack Speed, Cast Speed, Movement Speed, Accuracy, Crit Chance,\nPhys as Extra, AoE, +Projectiles, Max Life, Evasion, PDR, Resistances,\nLife as Extra ES, ES Recharge, Regen, Life Leech, Block, and more.",
+		apply = function(val, modList, enemyModList)
+			local coverage = val == "LOW" and 0.25 or val == "MODERATE" and 0.5 or val == "HIGH" and 0.75 or val == "FULL" and 1
+			if not coverage then
+				return
+			end
+			for _, entry in ipairs(headhunterModifiers) do
+				-- Round discrete counts and conservative resistance/freeze estimates down.
+				local value = entry[3] * coverage
+				if entry[1] == "ProjectileCount" or entry[1] == "ChainCountMax" or entry[1] == "EnemyFreezeChance" or entry[1]:match("Resist$") then
+					value = math.floor(value)
+				end
+				modList:NewMod(entry[1], entry[2], value, "Headhunter preset", entry[4] or 0, { type = "Condition", var = "HeadhunterEquipped" }, { type = "Condition", var = "Combat" })
+			end
+			-- Supply the preset count separately so the calculation can combine sources without stacking souls.
+			modList:NewMod("Condition:HeadhunterSoulEater", "FLAG", true, "Headhunter preset", { type = "Condition", var = "HeadhunterEquipped" }, { type = "Condition", var = "Combat" })
+			modList:NewMod("HeadhunterSoulEaterStack", "BASE", math.floor(45 * coverage), "Headhunter preset", { type = "Condition", var = "HeadhunterEquipped" }, { type = "Condition", var = "Combat" })
+			if val == "FULL" then
+				modList:NewMod("Condition:HeadhunterSoulEaterMaximum", "FLAG", true, "Headhunter preset", { type = "Condition", var = "HeadhunterEquipped" }, { type = "Condition", var = "Combat" })
+				modList:NewMod("StunImmune", "FLAG", true, "Headhunter preset", { type = "Condition", var = "HeadhunterEquipped" }, { type = "Condition", var = "Combat" })
+			end
+		end,
+	},
 	{ var = "multiplierRampage", type = "count", label = "# of Rampage Kills:", ifFlag = "Condition:Rampage", tooltip = "Rampage grants the following, up to 1000 stacks:\n\t1% increased Movement Speed per 20 Rampage\n\t2% increased Damage per 20 Rampage\nYou lose Rampage if you do not get a Kill within 5 seconds.", apply = function(val, modList, enemyModList)
 		modList:NewMod("Multiplier:Rampage", "BASE", val, "Config", { type = "Condition", var = "Combat" })
 	end },

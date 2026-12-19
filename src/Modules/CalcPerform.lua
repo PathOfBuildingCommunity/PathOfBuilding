@@ -981,8 +981,15 @@ local function doActorMisc(env, actor)
 		if modDB:Flag(nil, "HasShapersPresence") then
 			modDB:NewMod("BuffExpireFaster", "MORE", -20, "Shapers Presence")
 		end
-		if modDB:Flag(nil, "Condition:CanHaveSoulEater") then
+		if modDB:Flag(nil, "Condition:CanHaveSoulEater", "Condition:HeadhunterSoulEater") then
 			local max = modDB:Override(nil, "SoulEaterMax") or modDB:Sum("BASE", nil, "SoulEaterMax")
+			if modDB:Flag(nil, "Condition:HeadhunterSoulEater") then
+				local souls = modDB:Flag(nil, "Condition:HeadhunterSoulEaterMaximum") and max or modDB:Sum("BASE", nil, "HeadhunterSoulEaterStack")
+				if modDB:Flag(nil, "Condition:CanHaveSoulEater") then
+					souls = m_max(souls, modDB:GetMultiplier("SoulEaterStack"))
+				end
+				modDB:NewMod("Multiplier:SoulEaterStack", "OVERRIDE", m_min(souls, max), "Headhunter preset")
+			end
 			modDB:NewMod("Speed", "INC", 5, "Base", ModFlag.Attack, { type = "Multiplier", var = "SoulEaterStack", limit = max })
 			modDB:NewMod("Speed", "INC", 5, "Base", ModFlag.Cast, { type = "Multiplier", var = "SoulEaterStack", limit = max })
 		end
