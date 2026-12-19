@@ -371,5 +371,31 @@ describe("TestConfig", function()
 				assert.are.equals("test", newConfigSet.placeholder.testPlaceholder)
 			end)
 		end)
+
+		describe("Leeching options", function()
+			local ConfigVisibility = LoadModule("Modules/ConfigVisibility")
+			local function isShown(var)
+				for _, varData in ipairs(LoadModule("Modules/ConfigOptions")) do
+					if varData.var == var then
+						return ConfigVisibility.isRelevantForBuild(varData, build)
+					end
+				end
+			end
+
+			it("are hidden without a leech source", function()
+				assert.is_false(isShown("conditionLeeching"))
+				assert.is_false(isShown("conditionLeechingMana"))
+			end)
+
+			it("are shown when the main skill leeches mana", function()
+				build.configTab.input.customMods = "1% of Physical Attack Damage Leeched as Mana"
+				build.configTab:BuildModList()
+				runCallback("OnFrame")
+
+				assert.is_true(isShown("conditionLeeching"))
+				assert.is_true(isShown("conditionLeechingMana"))
+				assert.is_false(isShown("conditionLeechingLife"))
+			end)
+		end)
 	end)
 end)
