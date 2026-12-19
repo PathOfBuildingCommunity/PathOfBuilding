@@ -100,6 +100,18 @@ describe("TreeTab", function()
 		assert.are.same("Two Hand Mastery: Gain 10 Damage", report[2].name)
 	end)
 
+	it("restores the bloodline on redo", function()
+		local spec = build.spec
+		local bloodlineId = assert(next(spec.tree.alternate_ascendancies))
+		spec:ResetUndo()
+		spec:SelectSecondaryAscendClass(bloodlineId)
+		spec:AddUndoState()
+		spec:Undo()
+		spec:Redo()
+
+		assert.are.equals(bloodlineId, spec.curSecondaryAscendClassId)
+	end)
+
 	describe("CopyTree", function()
 		it("Copies a tree spec with a new name", function()
 			local newTitle = "Copied Tree"
