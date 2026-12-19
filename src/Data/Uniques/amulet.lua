@@ -855,7 +855,7 @@ Implicits: 1
 Khatal's Geyser
 Lapis Amulet
 League: Mirage
-Source: No longer obtainable
+Source: Drops from Astral monsters or unique{Ridan, Afarud Commander} in a Mirage
 Requires Level 56
 Implicits: 1
 {tags:attribute}+(20-30) to Intelligence
@@ -871,7 +871,7 @@ You have Arcane Surge during Effect of any Mana Flask
 Khatal's Weeping
 Lapis Amulet
 League: Mirage
-Source: No longer obtainable
+Source: Drops from Mirage encounters
 Requires Level 56
 Implicits: 1
 {tags:attribute}+(20-30) to Intelligence

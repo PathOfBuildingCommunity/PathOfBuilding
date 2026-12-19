@@ -150,7 +150,7 @@ Reflects (22-44) Fire Damage to Attackers on Block
 The Broken Elegy
 Foul Staff
 League: Mirage
-Source: No longer obtainable
+Source: Drops from unique{Saresh, of the Weeping Black}
 Requires Level 64
 Implicits: 1
 +22% Chance to Block Attack Damage

@@ -94,7 +94,7 @@ IncreasedEnergyShieldPercentUniqueOneHandSword2
 Fleshrender
 Exquisite Blade
 League: Mirage
-Source: No longer obtainable
+Source: Drops from Mirage encounters
 Implicits: 1
 CriticalMultiplierImplicitSword3
 LocalIncreasedPhysicalDamagePercentUnique__54
@@ -425,7 +425,7 @@ AreaOfEffectUnique__3
 Skysunder
 Exquisite Blade
 League: Mirage
-Source: No longer obtainable
+Source: Drops from unique{Ridan, Afarud Commander} in a Mirage
 Implicits: 1
 CriticalMultiplierImplicitSword3
 LocalIncreasedPhysicalDamagePercentUnique__55
