@@ -774,6 +774,7 @@ function TradeQueryClass:SetStatWeights(previousSelectionList, onSave)
 		if (#statSortSelectionList) > 0 then
 			--THIS SHOULD REALLY GIVE A WARNING NOT JUST USE PREVIOUS
 			self.statSortSelectionList = statSortSelectionList
+			self.itemsTab.displayItemRevision = nil
 			self.itemsTab.modFlag = true
 		end
 		for row_idx in pairs(self.resultTbl) do
@@ -852,9 +853,9 @@ local function getTradeStatRatio(baseOutput, newOutput, statTable)
 	return m_min(newStat / ((baseStat ~= 0) and baseStat or 1), data.misc.maxStatIncrease)
 end
 
-function TradeQueryClass:ComputeStatDetails(baseOutput, newOutput)
+function TradeQueryClass:ComputeStatDetails(baseOutput, newOutput, weights)
 	local details = {}
-	for _, statTable in ipairs(self.statSortSelectionList) do
+	for _, statTable in ipairs(weights or self.statSortSelectionList) do
 		local statRatio = getTradeStatRatio(baseOutput, newOutput, statTable)
 		local percentChange = (statRatio - 1) * 100
 		if statTable.transform then
@@ -882,6 +883,19 @@ function TradeQueryClass:GetResultScorePercent(evaluation)
 		scorePercent = scorePercent + (detail.percentChange or 0) * weightMult
 	end
 	return totalWeight > 0 and scorePercent / totalWeight or nil
+end
+
+function TradeQueryClass:AddScoreBreakdown(tooltip, evaluation)
+	local scorePercent = self:GetResultScorePercent(evaluation)
+	local scoreColor = scorePercent and scorePercent >= 0 and colorCodes.POSITIVE or colorCodes.NEGATIVE
+	tooltip:AddLine(16, "^7Score Breakdown:")
+	for _, detail in ipairs(evaluation.statDetails) do
+		local color = detail.percentChange >= 0 and colorCodes.POSITIVE or colorCodes.NEGATIVE
+		tooltip:AddLine(16, s_format("  %s%s: %+.1f%%^7 (weight: %.2f)", color, detail.label, detail.percentChange, detail.weightMult))
+	end
+	if scorePercent then
+		tooltip:AddLine(16, s_format("  %sOverall: %+.1f%%", scoreColor, scorePercent))
+	end
 end
 
 -- Method to evaluate a result by getting it's output and weight
@@ -1340,16 +1354,7 @@ you can add them, copy the link here, and press "Price Item" to evaluate the ite
 		tooltip:AddSeparator(10)
 		local eval = result.evaluation
 		if eval and eval[1] and eval[1].statDetails then
-			local scorePercent = self:GetResultScorePercent(eval[1])
-			local scoreColor = scorePercent and scorePercent >= 0 and colorCodes.POSITIVE or colorCodes.NEGATIVE
-			tooltip:AddLine(16, "^7Score Breakdown:")
-			for _, detail in ipairs(eval[1].statDetails) do
-				local color = detail.percentChange >= 0 and colorCodes.POSITIVE or colorCodes.NEGATIVE
-				tooltip:AddLine(16, s_format("  %s%s: %+.1f%%^7 (weight: %.2f)", color, detail.label, detail.percentChange, detail.weightMult))
-			end
-			if scorePercent then
-				tooltip:AddLine(16, s_format("  %sOverall: %+.1f%%", scoreColor, scorePercent))
-			end
+			self:AddScoreBreakdown(tooltip, eval[1])
 			tooltip:AddSeparator(10)
 		end
 		tooltip:AddLine(16, string.format("^7Price: %s %s", result.amount, result.currency))

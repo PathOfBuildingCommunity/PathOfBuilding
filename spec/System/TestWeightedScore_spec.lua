@@ -48,6 +48,48 @@ describe("WeightedScore module", function()
 	end)
 end)
 
+describe("WeightedScore item comparisons", function()
+	it("scores replacement and removal with the current build weights", function()
+		newBuild()
+		-- Item controls suppress hover comparisons while a popup is open.
+		while main.popups[1] do
+			main:ClosePopup()
+		end
+		local tab = build.itemsTab
+		local trade = tab.tradeQuery
+		local lifeWeights = { { stat = "Life", label = "Life", weightMult = 1 } }
+		trade.statSortSelectionList = lifeWeights
+		local scores = { }
+		function trade:AddScoreBreakdown(tooltip, evaluation)
+			table.insert(scores, self:GetResultScorePercent(evaluation))
+		end
+		tab:CreateDisplayItemFromRaw("Rarity: MAGIC\nIron Ring\nImplicits: 0\n+20 to maximum Life", true)
+		local ring = tab.displayItem
+		local gain = scores[1]
+		assert.is_true(gain > 0)
+
+		tab:AddDisplayItem(true)
+		scores = { }
+		local hover = new("Tooltip"):Tooltip()
+		tab.controls.itemList:AddValueTooltip(hover, 1, ring.id)
+		assert.are.equal(gain, scores[1])
+		trade.statSortSelectionList = { { stat = "Mana", label = "Mana", weightMult = 1 } }
+		scores = { }
+		tab.controls.itemList:AddValueTooltip(hover, 1, ring.id)
+		assert.are.equal(0, scores[1])
+
+		local slot = tab.slots["Ring 1"]
+		slot:SetSelItemId(ring.id)
+		tab:PopulateSlots()
+		build.buildFlag = true
+		runCallback("OnFrame")
+		trade.statSortSelectionList = lifeWeights
+		scores = { }
+		slot.tooltipFunc(new("Tooltip"):Tooltip(), "IN", slot.selIndex)
+		assert.is_true(scores[1] < 0)
+	end)
+end)
+
 describe("WeightedScore — tree integration", function()
 	before_each(function()
 		newBuild()
