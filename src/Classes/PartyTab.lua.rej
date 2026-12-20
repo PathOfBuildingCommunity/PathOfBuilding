@@ -1,0 +1,14 @@
+diff a/src/Classes/PartyTab.lua b/src/Classes/PartyTab.lua	(rejected hunks)
+@@ -195,10 +195,10 @@ function PartyTabClass:PartyTab(build)
+ 		-- Parse the XML
+ 		local dbXML, errMsg = common.xml.ParseXML(self.importCodeXML)
+ 		if not dbXML then
+-			launch:ShowErrMsg("^1Error loading '%s': %s", fileName, errMsg)
++			launch:ShowErrMsg("^1Error loading import code: %s", errMsg)
+ 			return
+ 		elseif dbXML[1].elem ~= "PathOfBuilding2" then
+-			launch:ShowErrMsg("^1Error parsing '%s': 'PathOfBuilding2' root element missing", fileName)
++			launch:ShowErrMsg("^1Error parsing import code: 'PathOfBuilding2' root element missing")
+ 			return
+ 		end
+ 
