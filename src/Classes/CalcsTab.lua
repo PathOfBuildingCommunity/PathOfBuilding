@@ -740,7 +740,8 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration, deferPat
 			power.singleStat = score
 			if node.path and not node.ascendancyName then
 				newPowerMax.singleStat = m_max(newPowerMax.singleStat, power.singleStat)
-				if distance > 1 then
+				-- Only positive unallocated scores can appear in the report.
+				if distance > 1 and power.singleStat > 0 then
 					calculatePathPower(power, function() return { addNodes = buildPathNodes() } end, masteryPower and function(score)
 						masteryPower.pathPower = m_max(masteryPower.pathPower or 0, score)
 					end, node, effectNode)
