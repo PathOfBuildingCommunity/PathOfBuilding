@@ -546,10 +546,20 @@ local function pathMetricKey(nodes, removing)
 	return (removing and "-" or "+") .. table.concat(ids, ",")
 end
 
-local function nodePowerCacheKey(node, radiusNodes)
+local function nodePowerCacheKey(node, radiusNodes, effect)
 	if radiusNodes[node.id] or node.conqueredBy or node.isTattoo or node.overrideType
 		or (node.type ~= "Normal" and node.type ~= "Notable" and node.type ~= "Mastery") then
 		return node
+	end
+	if effect then
+		-- An unselected mastery comes from the tree's parsed effect, not
+		-- the node's list of all available options.
+		for _, mod in ipairs(effect.modList) do
+			if mod.type == "LIST" then
+				return node
+			end
+		end
+		return "mastery|" .. (node.ascendancyName or "") .. "|" .. node.name .. "|" .. effect.id
 	end
 	local key = { node.alloc and "remove" or "add", node.type, node.ascendancyName or "", node.type == "Mastery" and node.name or "" }
 	for _, mod in ipairs(node.modList) do
@@ -619,7 +629,21 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration, deferPat
 		local output, canReuseFullDPS = calcFunc(override, useFullDPS, calcOptions)
 		return output, false, canReuseFullDPS
 	end
-	local function calcNodePower(override, singleKey)
+	local function buildMasteryEffectNode(node, effect)
+		-- setSource also writes nested modifiers. Give each calculation
+		-- its own records, without parsing or formatting the lines again.
+		local mods = self.calcs.createModList()
+		local source = "Tree:" .. node.id
+		for _, mod in ipairs(effect.modList) do
+			mods:AddMod(modLib.setSource(copyTable(mod), source))
+		end
+		return {
+			id = node.id, type = node.type, name = node.name,
+			powerReportIdentity = "mastery:" .. node.id .. ":" .. effect.id,
+			modList = mods, modKey = effect.modKey,
+		}
+	end
+	local function calcNodePower(override, singleKey, node, effect)
 		local entries, key, entry
 		if metrics then
 			entries = singleKey and metrics.singles or metrics.paths
@@ -628,6 +652,10 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration, deferPat
 			if entry and entry[stat] ~= nil then
 				return entry[stat] - data.powerStatList.GetFromOutput(calcBase, self.powerStat)
 			end
+		end
+		if node then
+			local candidate = effect and buildMasteryEffectNode(node, effect) or node
+			override = candidate.alloc and { removeNodes = { [candidate] = true } } or { addNodes = { [candidate] = true } }
 		end
 		local output, skipped, canReuseFullDPS = calcPower(override)
 		if useSingleStat then
@@ -662,6 +690,16 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration, deferPat
 			end
 		end
 	end
+	local function singleNodePower(node, effect)
+		local key = nodePowerCacheKey(node, radiusNodes, effect)
+		if effect and key == node then
+			key = "mastery:" .. node.id .. ":" .. effect.id
+		end
+		if not cache[key] then
+			cache[key] = calcNodePower(nil, key, node, effect)
+		end
+		return cache[key]
+	end
 	local distanceMap = { }
 	local distanceList = { }
 	local masteryNodeList = { }
@@ -692,21 +730,6 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration, deferPat
 		relevance = self.calcs.newNodeRelevance(self.mainEnv, observation, nullOutput)
 	end
 
-	local function buildMasteryEffectNode(node, effect)
-		local effectNode = {
-			id = node.id,
-			type = node.type,
-			name = node.name,
-			powerReportIdentity = "mastery:" .. node.id .. ":" .. effect.id,
-			sd = { },
-		}
-		for i, sd in ipairs(effect.sd or { }) do
-			effectNode.sd[i] = sd
-		end
-		self.build.spec.tree:ProcessStats(effectNode)
-		return effectNode
-	end
-
 	local function masteryEffectCanBeAssignedToNode(node, masteryEffect)
 		local assignedNodeId = isValueInTable(self.build.spec.masterySelections, masteryEffect.effect)
 		return not assignedNodeId or assignedNodeId == node.id
@@ -726,7 +749,7 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration, deferPat
 		end
 	end
 
-	local function calculateAddNodePower(power, distance, node, score, effectNode)
+	local function calculateAddNodePower(power, distance, node, score, effect)
 		if useSingleStat then
 			power.singleStat = score
 			if node.path and not node.ascendancyName then
@@ -739,12 +762,12 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration, deferPat
 						for _, pathNode in pairs(node.path) do
 							pathNodes[pathNode] = true
 						end
-						if effectNode then
+						if effect then
 							pathNodes[node] = nil
-							pathNodes[effectNode] = true
+							pathNodes[buildMasteryEffectNode(node, effect)] = true
 						end
 						return { addNodes = pathNodes }
-					end, effectNode and function(score)
+					end, effect and function(score)
 						node.power.pathPower = m_max(node.power.pathPower or 0, score)
 					end)
 				else
@@ -834,17 +857,9 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration, deferPat
 				return
 			end
 			if not node.alloc and node.modKey ~= "" and not self.mainEnv.grantedPassives[nodeId] then
-				local key = nodePowerCacheKey(node, radiusNodes)
-				if not cache[key] then
-					cache[key] = calcNodePower({ addNodes = { [node] = true } }, key)
-				end
-				calculateAddNodePower(node.power, distance, node, cache[key])
+				calculateAddNodePower(node.power, distance, node, singleNodePower(node))
 			elseif useSingleStat and node.alloc and node.modKey ~= "" and not self.mainEnv.grantedPassives[nodeId] then
-				local key = nodePowerCacheKey(node, radiusNodes)
-				if not cache[key] then
-					cache[key] = calcNodePower({ removeNodes = { [node] = true } }, key)
-				end
-				node.power.singleStat = cache[key]
+				node.power.singleStat = singleNodePower(node)
 				if node.depends and not node.ascendancyName then
 					if #node.depends > 1 then
 						calculatePathPower(node.power, function()
@@ -889,15 +904,10 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration, deferPat
 			if masteryEffectCanBeAssignedToNode(node, masteryEffect) then
 				local effect = self.build.spec.tree.masteryEffects[masteryEffect.effect]
 				if effect then
-					local effectNode = buildMasteryEffectNode(node, effect)
-					if effectNode.modKey ~= "" then
-						local key = nodePowerCacheKey(effectNode, radiusNodes)
-						if not cache[key] then
-							cache[key] = calcNodePower({ addNodes = { [effectNode] = true } }, key == effectNode and effectNode.powerReportIdentity or key)
-						end
+					if effect.modKey ~= "" then
 						local effectPower = { }
 						node.power.masteryEffects[effect.id] = effectPower
-						calculateAddNodePower(effectPower, node.pathDist, node, cache[key], effectNode)
+						calculateAddNodePower(effectPower, node.pathDist, node, singleNodePower(node, effect), effect)
 						if useSingleStat then
 							node.power.singleStat = m_max(node.power.singleStat or 0, effectPower.singleStat)
 							if not deferredPaths or effectPower.pathPower ~= nil then
@@ -931,11 +941,7 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration, deferPat
 		end
 		wipeTable(node.power)
 		if useSingleStat and not heatMapOnly and not node.alloc and node.modKey ~= "" and not self.mainEnv.grantedPassives[node.id] then
-			local key = nodePowerCacheKey(node, radiusNodes)
-			if not cache[key] then
-				cache[key] = calcNodePower({ addNodes = { [node] = true } }, key)
-			end
-			node.power.singleStat = cache[key]
+			node.power.singleStat = singleNodePower(node)
 			nodeIndex = nodeIndex + 1
 			yieldForPowerBudget()
 		end
