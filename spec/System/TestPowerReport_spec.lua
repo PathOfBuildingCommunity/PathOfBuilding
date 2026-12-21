@@ -1073,15 +1073,20 @@ describe("Full DPS passive comparisons", function()
 		for _, group in ipairs(build.skillsTab.socketGroupList) do
 			group.includeInFullDPS = true
 		end
+		build.configTab.input.customMods = "2% more Damage for each different type of Mastery you have Allocated"
+		build.configTab:BuildModList()
 		build.mainSocketGroup = 1
 		build.buildFlag = true
 		runCallback("OnFrame")
 		local tab = build.calcsTab
 		local calcs = tab.calcs
-		local ordinary = tab:GetMiscCalculator()
+		local ordinary, base = tab:GetMiscCalculator()
 		local report = calcs.getFullDPSPowerCalculator(build, ordinary)
 		assert.are_not.equal(ordinary, report)
-		local expected = ordinary({ }, true).FullDPS
+		-- Both contributors must see the additional mastery type after the reset.
+		local mastery = { id = -1, type = "Mastery", name = "Test Mastery", modList = calcs.createModList() }
+		local expected = ordinary({ addNodes = { [mastery] = true } }, true)
+		assert.is_true(expected.SkillDPS[2].dps > base.SkillDPS[2].dps)
 		local id = cacheSkillUUID(tab.mainEnv.player.activeSkillList[2], tab.mainEnv)
 		local before = GlobalCache.cachedData.CALCULATOR[id]
 		local init, resets = calcs.initEnv, 0
@@ -1091,10 +1096,10 @@ describe("Full DPS passive comparisons", function()
 			end
 			return init(build, mode, override, setup, ...)
 		end
-		local ok, output = pcall(report, { }, true)
+		local ok, output = pcall(report, { addNodes = { [mastery] = true } }, true)
 		calcs.initEnv = init
 		assert(ok, output)
-		assert.are.equal(expected, output.FullDPS)
+		assert.are.equal(expected.FullDPS, output.FullDPS)
 		assert.are.equal(1, resets)
 		assert.are.equal(before, GlobalCache.cachedData.CALCULATOR[id])
 	end)

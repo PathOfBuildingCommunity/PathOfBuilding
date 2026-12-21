@@ -1094,9 +1094,11 @@ function calcs.initEnv(build, mode, override, specEnv, queryObserver)
 		end
 	end
 
-	local allocatedCounts = calcs.getAllocatedNodeCounts(env.spec)
-
 	if not accelerate.nodeAlloc then
+		-- Full DPS can reuse the allocation for later skills. Keep its counts
+		-- alongside the candidate nodes, including additions and removals.
+		local allocatedCounts = calcs.getAllocatedNodeCounts(env.spec)
+		env.allocatedNodeCounts = allocatedCounts
 		-- Build list of passive nodes
 		local nodes
 		if override.addNodes or override.removeNodes then
@@ -1125,7 +1127,7 @@ function calcs.initEnv(build, mode, override, specEnv, queryObserver)
 		modLib.mergeKeystones(env, env.initialNodeModDB)
 	end
 
-	calcs.addAllocatedNodeCountMods(modDB, allocatedCounts)
+	calcs.addAllocatedNodeCountMods(modDB, env.allocatedNodeCounts)
 
 	-- Build and merge item modifiers, and create list of radius jewels
 	if not accelerate.requirementsItems then
