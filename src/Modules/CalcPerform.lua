@@ -2238,8 +2238,8 @@ function calcs.perform(env, skipEHP, stopAfterPlayerStat)
 		mergeTinctures(env.tinctures)
 	end
 
-		-- Process attribute requirements
-	do
+	-- Process attribute requirements
+	if env.requirementsTable then
 		local reqMult = calcLib.mod(modDB, nil, "GlobalAttributeRequirements")
 		local omniRequirements = modDB:Flag(nil, "OmniscienceRequirements") and calcLib.mod(modDB, nil, "OmniAttributeRequirements")
 		local ignoreAttrReq = modDB:Flag(nil, "IgnoreAttributeRequirements")

@@ -680,7 +680,9 @@ local function applySocketedGemMods(env, effect, groupCfg, gemIndex, processedSo
 	end
 	local properties = socket and not slotProperties and env.modDB:Tabulate("LIST", cfg, "GemProperty") or groupCfg.propertyModList
 	applyGemMods(effect, properties, matches)
-	gemInstance.reqOverride = effect.req
+	if env.requirementsTableGems then
+		gemInstance.reqOverride = effect.req
+	end
 	if not processedSockets[gemInstance] then
 		processedSockets[gemInstance] = true
 		if not slotProperties then
@@ -700,6 +702,18 @@ local function applySocketedGemMods(env, effect, groupCfg, gemIndex, processedSo
 		groupCfg.strengthGems = (groupCfg.strengthGems or 0) + (tags.strength and 1 or 0)
 	end
 	effect.gemCfg = cfg
+end
+
+local function addDisplaySupports(groups, group, slot, excludeSource)
+	for _, other in ipairs(groups) do
+		if other.slot and other.slot == slot and (not excludeSource or other.source ~= excludeSource) then
+			for _, gem in ipairs(other.gemList) do
+				if gem.gemData and gem.gemData.grantedEffect and gem.gemData.grantedEffect.support then
+					t_insert(group.displayGemList, gem)
+				end
+			end
+		end
+	end
 end
 
 local function addBestSupport(supportEffect, appliedSupportList, mode)
@@ -881,9 +895,11 @@ function calcs.initEnv(build, mode, override, specEnv, queryObserver)
 		enemyDB.actor.player = env.player
 		env.modDB.actor.player = env.player
 
-		-- Set up requirements tracking
-		env.requirementsTableItems = { }
-		env.requirementsTableGems = { }
+		-- Passive power candidates consume no requirement warnings or breakdowns.
+		if not env.reportCache then
+			env.requirementsTableItems = { }
+			env.requirementsTableGems = { }
+		end
 
 		-- Prepare item, skill, flask tables
 		env.radiusJewelList = wipeTable(env.radiusJewelList)
@@ -1404,7 +1420,7 @@ function calcs.initEnv(build, mode, override, specEnv, queryObserver)
 				env.player.itemList[slotName] = item
 				-- Merge mods for this item
 				local srcList = item.modList or (item.slotModList and item.slotModList[slot.slotNum]) or {}
-				if item.requirements and not accelerate.requirementsItems then
+				if env.requirementsTableItems and item.requirements and not accelerate.requirementsItems then
 					t_insert(env.requirementsTableItems, {
 						source = "Item",
 						sourceItem = item,
@@ -2119,20 +2135,15 @@ function calcs.initEnv(build, mode, override, specEnv, queryObserver)
 								local appliedSupportList = {}
 								if not group.noSupports then
 									appliedSupportList = copyTable(supportLists[group] or supportLists[slotName][group], true)
-									-- add displayGemList for tooltip to display all gems linked to active skills
-									group.displayGemList = copyTable(group.gemList, true)
+									-- Report candidates must still link supports, but do not rebuild live tooltips.
+									if not env.reportCache then
+										group.displayGemList = copyTable(group.gemList, true)
+									end
 									-- if skill granted by unique item, go through all support groups in slot
 									if group.source then 
 										if supportLists[slotName] then
-											-- add socketed supports from other socketGroups
-											for _, otherSocketGroup in ipairs(build.skillsTab.socketGroupList) do
-												if otherSocketGroup.slot and otherSocketGroup.slot == group.slot and not (otherSocketGroup.source and otherSocketGroup.source == group.source) then
-													for _, gem in ipairs(otherSocketGroup.gemList) do
-														if gem.gemData and gem.gemData.grantedEffect and gem.gemData.grantedEffect.support then
-															t_insert(group.displayGemList, gem)
-														end
-													end
-												end
+											if not env.reportCache then
+												addDisplaySupports(build.skillsTab.socketGroupList, group, group.slot, group.source)
 											end
 											for _, supportGroup in pairs(supportLists[slotName]) do
 												for _, supportEffect in ipairs(supportGroup) do
@@ -2145,14 +2156,8 @@ function calcs.initEnv(build, mode, override, specEnv, queryObserver)
 									for crossLinkedSupportSlot, crossLinkedSupportGroup in pairs(env.crossLinkedSupportGroups) do
 										for _, crossLinkedSupportedSlot in ipairs(crossLinkedSupportGroup) do
 											if crossLinkedSupportedSlot == slotName and supportLists[crossLinkedSupportSlot] then
-												for _, otherSocketGroup in ipairs(build.skillsTab.socketGroupList) do 
-													if otherSocketGroup.slot and otherSocketGroup.slot == crossLinkedSupportSlot then 
-														for _, gem in ipairs(otherSocketGroup.gemList) do
-															if gem.gemData and gem.gemData.grantedEffect and gem.gemData.grantedEffect.support then
-																t_insert(group.displayGemList, gem)
-															end
-														end
-													end
+												if not env.reportCache then
+													addDisplaySupports(build.skillsTab.socketGroupList, group, crossLinkedSupportSlot)
 												end
 												for _, supportGroup in pairs(supportLists[crossLinkedSupportSlot]) do
 													for _, supportEffect in ipairs(supportGroup) do
@@ -2172,7 +2177,7 @@ function calcs.initEnv(build, mode, override, specEnv, queryObserver)
 								t_insert(env.player.activeSkillList, activeSkill)
 							end
 						end
-						if gemInstance.gemData and not accelerate.requirementsGems then
+						if env.requirementsTableGems and gemInstance.gemData and not accelerate.requirementsGems then
 							t_insert(env.requirementsTableGems, {
 								source = "Gem",
 								sourceGem = gemInstance,
@@ -2185,7 +2190,7 @@ function calcs.initEnv(build, mode, override, specEnv, queryObserver)
 					end
 				end
 				
-				if not slotHasActiveSkill and group.displayGemList then
+				if not env.reportCache and not slotHasActiveSkill and group.displayGemList then
 					group.displayGemList = nil
 				end
 			end
@@ -2292,8 +2297,9 @@ function calcs.initEnv(build, mode, override, specEnv, queryObserver)
 		end
 	end
 
-	-- Merge Requirements Tables
-	env.requirementsTable = tableConcat(env.requirementsTableItems, env.requirementsTableGems)
+	if env.requirementsTableItems then
+		env.requirementsTable = tableConcat(env.requirementsTableItems, env.requirementsTableGems)
+	end
 
 	return env, cachedPlayerDB, cachedEnemyDB, cachedMinionDB
 end

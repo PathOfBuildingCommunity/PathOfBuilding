@@ -625,10 +625,7 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration, list, re
 	end
 	local relevance
 	if not disableRelevance then
-		calcOptions.reportSetup = { skipBaseSnapshot = true, reuseBase = true }
-		if stat == "FullDPS" then
-			calcOptions.reportSetup.reportCache = { }
-		end
+		calcOptions.reportSetup = { skipBaseSnapshot = true, reuseBase = true, reportCache = { } }
 	end
 	-- A filter change or a warm cache can satisfy the entire request without
 	-- preparing a calculator. Only observe the baseline for new additions.
