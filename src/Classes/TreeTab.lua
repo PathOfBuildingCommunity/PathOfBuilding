@@ -1064,9 +1064,12 @@ function TreeTabClass:SetPowerReportDepth(depth)
 		-- Increasing the depth only adds candidates. Shrinking it must
 		-- clear out-of-range scores and recompute the heatmap maxima.
 		local expanding = oldDepth and (not depth or depth > oldDepth) and not self.build.buildFlag
-		local reuse = expanding and not tab.powerBuildFlag and tab.powerMax ~= nil
-		self:SetPowerCalc(tab.powerStat, expanding and self.powerReportRevision == self.build.outputRevision)
-		tab.reusePowerScores = reuse
+		local keepRows = expanding and self.powerReportRevision == self.build.outputRevision
+		self:RefreshPowerReport(keepRows, not expanding)
+		if keepRows then
+			self.controls.powerReportList.label = "Expanding Power Report..."
+		end
+		self:ClearPowerProgress(true)
 	else
 		tab.powerBuildFlag = true
 		tab.reusePowerScores = nil
@@ -1074,7 +1077,7 @@ function TreeTabClass:SetPowerReportDepth(depth)
 	end
 end
 
-function TreeTabClass:SetPowerCalc(powerStat, keepReport)
+function TreeTabClass:SetPowerCalc(powerStat)
 	self.viewer.showHeatMap = true
 	-- Changing only the report metric does not change the build calculation
 	-- inputs.  Keep the existing output revision so CalcsTab can reuse scalar
@@ -1082,18 +1085,12 @@ function TreeTabClass:SetPowerCalc(powerStat, keepReport)
 	-- already have set buildFlag; leave that flag untouched so OnFrame still
 	-- rebuilds the normal output before starting the report.
 	local tab = self.build.calcsTab
-	if tab.powerStat ~= powerStat then
+	local changed = tab.powerStat ~= powerStat
+	if changed then
 		tab.fullDPSPathsRequested = nil
 	end
-	tab.powerBuildFlag = true
-	tab.reusePowerScores = nil
 	tab.powerStat = powerStat
-	if keepReport then
-		self.controls.powerReportList.label = "Expanding Power Report..."
-	else
-		self.controls.powerReportList:SetReport(powerStat, nil, nil, not (powerStat and powerStat.requiresFullDPS))
-		self.powerReportRevision = nil
-	end
+	self:RefreshPowerReport(false, changed)
 	self:ClearPowerProgress(true)
 end
 
@@ -1105,14 +1102,16 @@ function TreeTabClass:ClearPowerProgress(immediate)
 	end
 end
 
--- A filter change does not invalidate completed scores. Replace the
--- traversal, but never override a pending build, stat or depth change.
-function TreeTabClass:RefreshPowerReport(keepRows)
+-- Keep completed scores for the same search. A second view change
+-- must not override a pending build, stat or depth invalidation.
+function TreeTabClass:RefreshPowerReport(keepRows, resetScores)
 	local tab = self.build.calcsTab
-	if not tab.powerBuildFlag then
+	if resetScores or self.build.buildFlag then
+		tab.reusePowerScores = nil
+	elseif not tab.powerBuildFlag then
 		tab.reusePowerScores = tab.powerMax ~= nil
-		tab.powerBuildFlag = true
 	end
+	tab.powerBuildFlag = true
 	tab.powerBuilder = nil
 	if not keepRows then
 		self.controls.powerReportList:SetReport(tab.powerStat, nil, nil, not (tab.powerStat and tab.powerStat.requiresFullDPS))

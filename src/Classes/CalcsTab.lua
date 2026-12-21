@@ -551,10 +551,13 @@ function CalcsTabClass:BuildPower(inputActive)
 	end
 end
 
--- Ordinary nodes and cluster templates keep their table identity for this
--- build revision. Synthetic mastery nodes are recreated for every report.
-local function pathMetricKey(nodes, removing)
-	local ids = { }
+local function masteryIdentity(node, effect)
+	return "mastery:" .. node.id .. ":" .. effect.id
+end
+
+-- Include the selected mastery without constructing its modifiers on a hit.
+local function pathMetricKey(nodes, removing, mastery)
+	local ids = { mastery }
 	for node in pairs(nodes) do
 		ids[#ids + 1] = node.powerReportIdentity or tostring(node.id)
 	end
@@ -675,7 +678,7 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration, list, re
 		end
 		return {
 			id = node.id, type = node.type, name = node.name,
-			powerReportIdentity = "mastery:" .. node.id .. ":" .. effect.id,
+			powerReportIdentity = masteryIdentity(node, effect),
 			modList = mods, modKey = effect.modKey,
 		}
 	end
@@ -683,15 +686,18 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration, list, re
 		local entries, key, entry
 		if metrics then
 			entries = singleKey and metrics.singles or metrics.paths
-			key = singleKey or pathMetricKey(override.addNodes or override.removeNodes, override.removeNodes ~= nil)
+			key = singleKey or pathMetricKey(override.addNodes or override.removeNodes, override.removeNodes ~= nil,
+				effect and masteryIdentity(node, effect))
 			entry = entries[key]
 			if entry and entry[stat] ~= nil then
 				return entry[stat] - baseValue
 			end
 		end
-		if node then
+		if singleKey then
 			local candidate = effect and buildMasteryEffectNode(node, effect) or node
 			override = candidate.alloc and { removeNodes = { [candidate] = true } } or { addNodes = { [candidate] = true } }
+		elseif effect then
+			override.addNodes[buildMasteryEffectNode(node, effect)] = true
 		end
 		local output, skipped, canReuseFullDPS = calcPower(override, singleKey)
 		if useSingleStat then
@@ -726,7 +732,7 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration, list, re
 	local function singleNodePower(node, effect)
 		local key = nodePowerCacheKey(node, radiusNodes, effect)
 		if effect and key == node then
-			key = "mastery:" .. node.id .. ":" .. effect.id
+			key = masteryIdentity(node, effect)
 		end
 		if not cache[key] then
 			cache[key] = calcNodePower(nil, key, node, effect)
@@ -769,9 +775,8 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration, list, re
 					end
 					if effect then
 						pathNodes[node] = nil
-						pathNodes[buildMasteryEffectNode(node, effect)] = true
 					end
-					power.pathPower = calcNodePower({ addNodes = pathNodes })
+					power.pathPower = calcNodePower({ addNodes = pathNodes }, nil, node, effect)
 				else
 					power.pathPower = power.singleStat
 				end
