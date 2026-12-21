@@ -254,16 +254,7 @@ local function sourceStamp(config, base, set)
 		local item = slot.selItemId and build.itemsTab.items[slot.selItemId]
 		items[name] = { slot.selItemId or 0, slot.active == true, item and item.raw or "" }
 	end
-	local groups = { }
-	for _, group in ipairs(build.skillsTab.socketGroupList) do
-		local raw = { enabled = group.enabled ~= false, slot = group.slot, count = group.groupCount or 1,
-			main = group.mainActiveSkill or 1, part = group.skillPart, include = group.includeInFullDPS == true, gems = { } }
-		for _, gem in ipairs(group.gemList) do
-			t_insert(raw.gems, { name = gem.nameSpec, id = gem.gemId, skill = gem.skillId, level = gem.level, quality = gem.quality,
-				enabled = gem.enabled ~= false, count = gem.count or 1, global1 = gem.enableGlobal1 ~= false, global2 = gem.enableGlobal2 ~= false })
-		end
-		t_insert(groups, raw)
-	end
+	local groups = scanner.SkillSources(build)
 	local spec = build.spec
 	local nodes = { }
 	if spec then
@@ -444,11 +435,8 @@ end
 local function generate(config, base, set, activity, force, reset)
 	local stamp = sourceStamp(config, base, set)
 	local state = set and config.autoSetupCache[set]
-	if reset and set then
-		state = nil
-		config.autoSetupCache[set] = nil
-	end
-	if state and not force then
+	-- A failed reset must leave the baseline available for the next update.
+	if state and not force and not reset then
 		if not state.stamp and state.hash == common.sha1(stamp) then
 			-- Loaded from a file saved with the same sources it was generated from
 			state.stamp = stamp

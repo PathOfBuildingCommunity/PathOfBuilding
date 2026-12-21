@@ -131,6 +131,12 @@ describe("TestConfigAuto", function()
 		assert.are.equal(modFlag, config.modFlag)
 		assert.are.equal(cache, GlobalCache.cachedData.CALCULATOR)
 		for key in pairs(cache) do assert.is_true(keys[key], "scan leaked into the cache: " .. tostring(key)) end
+		local job = auto.StartDetect(build, true)
+		assert.is_false(auto.ResumeDetect(job, 0))
+		build.skillsTab.socketGroupList[1].gemList[1].skillPart = 2
+		repeat done, ok = auto.ResumeDetect(job, 0) until done
+		assert.is_false(ok)
+		assert.are.equal(cache, GlobalCache.cachedData.CALCULATOR)
 	end)
 
 	it("applies a charge checkbox only together with its estimate, in one undo step", function()
@@ -899,6 +905,10 @@ describe("TestConfigAuto", function()
 			config.input.conditionKilledRecently = nil
 			config.input.raiseSpectreEnableBuffs = false
 			config:AddUndoState()
+			-- A failed reset must not turn a later ordinary update into a reset.
+			auto.BuildSetup = function() error("scan failed") end
+			assert.is_nil(ui.Select(config, "maps", true))
+			auto.BuildSetup = saved.buildSetup
 			ring(killMods .. "\n+10 to maximum Life")
 			assert.are.equal(edited, config.input.overrideFrenzyCharges)
 			assert.is_nil(config.input.conditionKilledRecently)

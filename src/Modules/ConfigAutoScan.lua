@@ -253,18 +253,24 @@ end
 -- ============================================================================
 -- Source stamps: what a scan was based on, for staleness checks
 -- ============================================================================
-local function sourceStamp(build, baseId)
-	local config, groups = build.configTab, { }
-	local base = config.configSets[baseId or config.activeConfigSetId]
+function M.SkillSources(build)
+	local groups = { }
 	for _, group in ipairs(build.skillsTab.socketGroupList) do
 		local raw = { enabled = group.enabled ~= false, slot = group.slot, count = group.groupCount or 1,
 			main = group.mainActiveSkill or 1, part = group.skillPart, include = group.includeInFullDPS == true, gems = { } }
 		for _, gem in ipairs(group.gemList) do
 			t_insert(raw.gems, { name = gem.nameSpec, id = gem.gemId, skill = gem.skillId, level = gem.level, quality = gem.quality,
-				enabled = gem.enabled ~= false, count = gem.count or 1, global1 = gem.enableGlobal1 ~= false, global2 = gem.enableGlobal2 ~= false })
+				enabled = gem.enabled ~= false, count = gem.count or 1, global1 = gem.enableGlobal1 ~= false, global2 = gem.enableGlobal2 ~= false,
+				part = gem.skillPart, stages = gem.skillStageCount, mines = gem.skillMineCount,
+				minion = gem.skillMinion, minionItems = gem.skillMinionItemSet, minionSkill = gem.skillMinionSkill })
 		end
 		t_insert(groups, raw)
 	end
+	return groups
+end
+local function sourceStamp(build, baseId)
+	local config = build.configTab
+	local base = config.configSets[baseId or config.activeConfigSetId]
 	local refs = { specObject = build.spec }
 	for _, key in ipairs({ "configTab", "skillsTab", "itemsTab", "partyTab", "spec" }) do
 		local object = build[key]; refs[key] = object and object.undo and object.undo[1]
@@ -280,7 +286,7 @@ local function sourceStamp(build, baseId)
 	return { refs = refs, values = {
 		input = copyTable(base.input), placeholder = copyTable(base.placeholder),
 		custom = copyTable(base.customModsList or { }), equipment = equipment,
-		groups = groups, spectres = copyTable(build.spectreList or { }), quests = copyTable(build.autoConfigureQuestEvidence or { }),
+		groups = M.SkillSources(build), spectres = copyTable(build.spectreList or { }), quests = copyTable(build.autoConfigureQuestEvidence or { }),
 		level = build.characterLevel, main = build.mainSocketGroup, config = base.id,
 		skills = build.skillsTab.activeSkillSetId, items = build.itemsTab.activeItemSetId,
 	} }
@@ -1215,8 +1221,11 @@ end
 -- then has written nothing and holds no swapped state.
 function M.StartDetect(build, mapping, seconds, planned, settings)
 	settings = settings and preferences.Normalize(settings) or preferences.Get(main)
+	local source = sourceStamp(build)
 	return { thread = coroutine.create(function()
-		return withIsolatedCalc(detect, build, mapping, seconds, planned, settings)
+		local entries, report = withIsolatedCalc(detect, build, mapping, seconds, planned, settings)
+		if not M.SameSetupSource(source, scans[entries].source) then error("Build changed during scan.", 0) end
+		return entries, report
 	end) }
 end
 function M.ResumeDetect(scan, budget)
@@ -1480,7 +1489,7 @@ function M.Apply(configTab, suggestions)
 	local state = scans[suggestions]
 	if not scanIsCurrent(state, true) then return false end
 	M.Preview(suggestions)
-	if M.SelectionError(configTab, suggestions) then return false end
+	if state and state.previewError or M.SelectionError(configTab, suggestions) then return false end
 	local applied = state and { }
 	local changed = applySelected(configTab, suggestions, applied)
 	if changed then
