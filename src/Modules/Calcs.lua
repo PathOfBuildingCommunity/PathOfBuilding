@@ -147,7 +147,8 @@ function calcs.getMiscCalculator(build)
 		if calculateFullDPS then
 			local mainUUID = cacheSkillUUID(env.player.mainSkill, env)
 			local mainEntry = GlobalCache.cachedData["CALCULATOR"][mainUUID]
-			if mainEntry and mainEntry.Env == env then
+			-- A mirage uses its source's UUID, but is not the source attack.
+			if mainEntry and mainEntry.Env == env and not env.player.mainSkill.skillCfg.skillCond.usedByMirage then
 				env.triggerSourceCache[mainUUID] = mainEntry
 			end
 			-- prevent upcoming calculation from using Cached Data and thus forcing it to re-calculate new FullDPS roll-up 
