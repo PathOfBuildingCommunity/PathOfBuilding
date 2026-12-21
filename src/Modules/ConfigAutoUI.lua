@@ -290,6 +290,9 @@ function M.SourceHash(config, set)
 	if not state then return set.autoSourceHash end
 	-- After a failed regeneration the values are older than the remembered sources
 	if state.failed then return nil end
+	-- A loaded set observes the current build to detect future changes, but
+	-- its values still belong to the saved sources until it is regenerated.
+	if state.loaded then return state.hash end
 	return state.stamp and common.sha1(state.stamp) or state.hash
 end
 
@@ -365,7 +368,7 @@ function M.Loaded(config)
 					set.input[var] = true
 				end
 			end
-			config.autoSetupCache[set] = { hash = set.autoSourceHash, baseline = savedBaseline(set) }
+			config.autoSetupCache[set] = { loaded = true, hash = set.autoSourceHash, baseline = savedBaseline(set) }
 		end
 	end
 end
@@ -457,11 +460,8 @@ local function generate(config, base, set, activity, force, reset)
 	local state = set and config.autoSetupCache[set]
 	-- A failed reset must leave the baseline available for the next update.
 	if state and not state.failed and not force and not reset then
-		if not state.stamp and state.hash == common.sha1(stamp) then
-			-- Loaded from a file saved with the same sources it was generated from
+		if state.loaded and state.hash == common.sha1(stamp) or not state.loaded and state.stamp == stamp then
 			state.stamp = stamp
-		end
-		if state.stamp == stamp then
 			return set, false
 		end
 	end
@@ -472,6 +472,9 @@ end
 local function findSetup(config, activity)
 	local current = config.configSets[config.activeConfigSetId]
 	local base = baseFor(config, current) or current
+	-- Imported files can contain two sets for the same base and activity.
+	-- Update and Reset must address the one the player is viewing.
+	if current.autoActivity == activity then return current, base, current end
 	for _, id in ipairs(config.configSetOrderList) do
 		local set = config.configSets[id]
 		if set.autoBaseId == base.id and set.autoActivity == activity then return set, base, current end
@@ -783,13 +786,17 @@ function M.OpenDetails(config)
 		if first ~= second then return first < second end
 		return a.label < b.label
 	end)
-	local footerY = #rows > 0 and 260 or 44
+	-- Show whole rows, including calculated effects, while leaving room for
+	-- the title and actions on a short screen.
+	local visible = m_min(#rows, 14, math.max(1, math.floor(((main.screenH or 600) - 180) / 22)))
+	local listHeight = 22 + 22 * visible
+	local footerY = #rows > 0 and listHeight + 54 or 44
 	controls.intro = new("LabelControl"):LabelControl(anchor, { 12, 14, 0, 16 }, not set and "Choose an activity and click Set up my build to create a separate setup."
 		or not (state and state.summary) and colorCodes.WARNING .. "Scan failed. Your saved setup is unchanged. Try Update setup."
 		or state and state.outdated and colorCodes.WARNING .. "A fresh scan found changes. Use Update setup to keep your edits."
 		or #rows > 0 and "Hover a setting to see why."
 		or "PoB used the standard settings.")
-	controls.list = new("ListControl"):ListControl(anchor, { 12, 42, 576, 206 }, 22, "VERTICAL", false, rows)
+	controls.list = new("ListControl"):ListControl(anchor, { 12, 42, 576, listHeight }, 22, "VERTICAL", false, rows)
 	controls.list.colList = { { width = 342, label = "Setting" }, { width = 120, label = "Value" }, { width = 94, label = "Basis" } }
 	controls.list.colLabels = true
 	controls.list.showRowSeparators = true
