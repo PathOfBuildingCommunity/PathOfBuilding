@@ -44,8 +44,8 @@ local stuns = require("Modules.ConfigAutoRulesCombat").Stuns
 local options = require("Modules.ConfigOptions")
 
 local activities = {
-	{ val = "boss", label = "Fighting one boss", name = "Boss fight", description = "A fight without extra enemies." },
-	{ val = "maps", label = "Clearing maps", name = "Mapping", description = "Regularly killing enemies." },
+	{ val = "boss", label = "Boss fight", name = "Boss fight", description = "No kills during the fight." },
+	{ val = "maps", label = "Mapping", name = "Mapping", description = "Regular kills." },
 }
 -- Debounce: the active setup regenerates, and a stale marker record is checked
 -- again, once the build has gone this many milliseconds without a rebuild, so a
@@ -456,13 +456,12 @@ local function generate(config, base, set, activity, force, reset)
 	local stamp = sourceStamp(config, base, set)
 	local state = set and config.autoSetupCache[set]
 	-- A failed reset must leave the baseline available for the next update.
-	if state and not force and not reset then
+	if state and not state.failed and not force and not reset then
 		if not state.stamp and state.hash == common.sha1(stamp) then
 			-- Loaded from a file saved with the same sources it was generated from
 			state.stamp = stamp
 		end
 		if state.stamp == stamp then
-			if state.failed then return end
 			return set, false
 		end
 	end
@@ -624,7 +623,12 @@ end
 
 -- Narrow tabs stack Details and the summary on a second row
 local function compact(config)
-	return config.width > 0 and config.width < 414
+	return config.width > 0 and config.width < 610
+end
+
+local function useManual(config, set)
+	config:SetActiveConfigSet(set.autoBaseId)
+	config:AddUndoState()
 end
 
 -- Height the setup block takes above the native form, including its gap
@@ -642,15 +646,16 @@ function M.AddControls(config, anchor)
 	local function active() return M.Active(config) end
 	local function stacked() return compact(config) end
 	controls.setupActivity = new("DropDownControl"):DropDownControl(anchor, { 10, 0, 150, 20 }, copyTable(activities), function(_, entry)
+		-- A manual set stays active until the setup button is pressed, even
+		-- when this activity already has a generated set.
 		if active() then
 			if not M.Select(config, entry.val) then controls.setupActivity:SelByValue(active().autoActivity, "val") end
-		elseif findSetup(config, entry.val) then
-			-- From the manual set, an existing setup is selected directly; a new
-			-- one is only created by "Set up my build".
-			M.Select(config, entry.val)
 		end
 	end)
-	controls.setupActivity.tooltipText = "Choose a boss fight without kills or mapping with regular kills."
+	controls.setupActivity.tooltipText = function()
+		return (active() and "Switch setups." or "Choose an activity, then click Set up my build.")
+			.. "\nMapping assumes regular kills. A boss fight assumes no kills."
+	end
 	controls.setupActivity.shown = M.Enabled
 	controls.autoConfigure = new("ButtonControl"):ButtonControl({ "LEFT", controls.setupActivity, "RIGHT" }, { 8, 0, 120, 20 }, function()
 		return active() and "Update setup" or "Set up my build"
@@ -659,42 +664,55 @@ function M.AddControls(config, anchor)
 	end)
 	controls.autoConfigure.shown = M.Enabled
 	controls.autoConfigure.tooltipText = function()
-		return active() and "Scan again and keep your edits to this setup."
-			or "Create a separate setup using your gear, skills and tree. Your manual setup stays unchanged."
+		return active() and "Gear, skill and tree changes update automatically. Scan again now and keep your edits."
+			or "Create or update a separate setup for this activity. Your manual setup stays unchanged."
 	end
 	controls.setupDetails = new("ButtonControl"):ButtonControl(anchor, { 0, 0, 70, 20 }, "Details...", function() M.OpenDetails(config) end)
 	controls.setupDetails.x = function() return stacked() and 10 or 296 end
 	controls.setupDetails.y = function() return stacked() and 24 or 0 end
 	controls.setupDetails.shown = M.Enabled
-	-- One row: the summary and the activity's assumption follow the buttons
+	controls.setupManual = new("ButtonControl"):ButtonControl({ "LEFT", controls.setupDetails, "RIGHT" }, { 8, 0, 100, 20 }, "Use manual", function()
+		useManual(config, active())
+	end)
+	controls.setupManual.shown = function() return active() ~= nil end
+	controls.setupManual.tooltipText = "Return to your manual configuration. Your activity setups stay saved."
+	local function summaryX()
+		return controls.setupDetails:GetProperty("x") + 78 + (active() and 108 or 0)
+	end
+	local function fits(text)
+		return summaryX() + DrawStringWidth(14, "VAR", text) <= config.width - 24
+	end
 	controls.setupSummary = new("LabelControl"):LabelControl({ "LEFT", controls.setupDetails, "RIGHT" }, { 8, 0, 0, 14 }, function()
-		if config.autoSetupError then return colorCodes.WARNING .. "Update failed. Try again." end
+		if config.autoSetupError then return colorCodes.WARNING .. (fits("Setup failed. Try again.") and "Setup failed. Try again." or "Setup failed") end
 		if active() then
-			if config.autoSetupPending then return "^7Updating setup for your changes..." end
+			if config.autoSetupPending then return "^7Updating..." end
 			local state = config.autoSetupCache[active()]
-			if state and state.outdated then return colorCodes.WARNING .. "Setup is out of date." end
+			if state and state.outdated then return colorCodes.WARNING .. (fits("Setup is out of date.") and "Setup is out of date." or "Out of date") end
 			local env = config.build.calcsTab.mainEnv
 			local name = env and env.player.mainSkill.activeEffect.grantedEffect.name
-			-- A set loaded from a file is only checked against a fresh scan in Details
-			return (state and state.summary and "^7Setup applied" or "^7Saved setup") .. (name and (" for " .. name) or "")
+			local status = state and state.summary and "Setup applied" or "Saved setup"
+			local text = status .. (name and (" for " .. name) or "")
+			return "^7" .. (fits(text) and text or status)
 		end
-		return "^7Your manual setup stays unchanged."
+		return "^7" .. (fits("Your manual setup stays unchanged.") and "Your manual setup stays unchanged." or "Keeps your manual setup.")
 	end)
+	controls.setupSummary.x = function() return active() and 116 or 8 end
 	controls.setupAssumption = new("LabelControl"):LabelControl({ "LEFT", controls.setupSummary, "RIGHT" }, { 8, 0, 0, 14 }, function()
 		return "^8" .. controls.setupActivity:GetSelValueByKey("description")
 	end)
 	local function summaryEnd()
-		return controls.setupDetails:GetProperty("x") + 78 + controls.setupSummary:GetProperty("width")
+		return summaryX() + controls.setupSummary:GetProperty("width")
 	end
-	controls.setupSummary.shown = function() return summaryEnd() <= config.width - 10 end
+	controls.setupSummary.shown = function() return summaryEnd() <= config.width - 24 end
 	controls.setupAssumption.shown = function()
-		return active() ~= nil and summaryEnd() + 8 + controls.setupAssumption:GetProperty("width") <= config.width - 10
+		return active() ~= nil and not config.autoSetupError and summaryEnd() + 8 + controls.setupAssumption:GetProperty("width") <= config.width - 24
 	end
 end
 
 -- Keeps the activity dropdown in step with the active set
 function M.SyncControls(config)
 	local set = M.Active(config)
+	config.autoSetupError = nil
 	if set then config.controls.setupActivity:SelByValue(set.autoActivity, "val") end
 end
 
@@ -726,7 +744,7 @@ function M.OpenDetails(config)
 	local base = baseFor(config, set)
 	local state = set and inspectSaved(config, set)
 	local rows = state and state.summary and copyTable(state.summary) or { }
-	local overrides = set and set.autoOverrides or { }
+	local overrides = set and M.CaptureOverrides(config, set) or { }
 	for _, row in ipairs(rows) do
 		local value = scanner.SetupValueLabel(row.var, set.input, set.placeholder)
 		if value ~= row.value and overrides[row.var] == nil and state.outdated then
@@ -742,10 +760,10 @@ function M.OpenDetails(config)
 		end
 	end
 	local footerY = #rows > 0 and 260 or 44
-	controls.intro = new("LabelControl"):LabelControl(anchor, { 12, 14, 0, 16 }, not set and "Set up your build to see why."
+	controls.intro = new("LabelControl"):LabelControl(anchor, { 12, 14, 0, 16 }, not set and "Choose an activity and click Set up my build to create a separate setup."
+		or not (state and state.summary) and colorCodes.WARNING .. "Scan failed. Your saved setup is unchanged. Try Update setup."
 		or state and state.outdated and colorCodes.WARNING .. "A fresh scan found changes. Use Update setup to keep your edits."
 		or #rows > 0 and "Hover a setting to see why."
-		or not (state and state.summary) and "Refresh the setup to see why."
 		or "PoB used the standard settings.")
 	controls.list = new("ListControl"):ListControl(anchor, { 12, 42, 576, 206 }, 22, "VERTICAL", false, rows)
 	controls.list.colList = { { width = 342, label = "Setting" }, { width = 120, label = "Value" }, { width = 94, label = "Basis" } }
@@ -772,17 +790,23 @@ function M.OpenDetails(config)
 	end, "Show scan markers beside settings.", main.showAutoConfigureMarkers ~= false)
 	controls.markers.labelRight = true
 	controls.manual = new("ButtonControl"):ButtonControl(anchor, { 12, footerY + 32, 144, 22 }, "Use manual setup", function()
-		config:SetActiveConfigSet(set.autoBaseId)
-		config:AddUndoState()
+		useManual(config, set)
 		main:ClosePopup()
 	end)
 	controls.manual.shown = set ~= nil
 	controls.retry = new("ButtonControl"):ButtonControl(anchor, { 166, footerY + 32, 130, 22 }, "Reset edits", function()
-		main:ClosePopup()
-		M.Select(config, config.controls.setupActivity:GetSelValueByKey("val"), true)
+		local name = set.autoActivity == "maps" and "Mapping" or "Boss fight"
+		local popup = main:OpenConfirmPopup("Reset " .. name .. " edits?",
+			"Remove your edits and custom modifiers from this setup?\nYour manual setup and other activities stay unchanged.",
+			"Reset edits", function()
+				main:ClosePopup()
+				M.Select(config, set.autoActivity, true)
+			end)
+		-- An accidental Enter must not discard edits.
+		popup.enterControl = nil
 	end)
 	controls.retry.tooltipText = "Rebuild this setup without your edits. Your manual setup stays unchanged."
-	controls.retry.shown = set ~= nil
+	controls.retry.shown = set ~= nil and (next(overrides) ~= nil or hasCustomModsOverride(set))
 	controls.close = new("ButtonControl"):ButtonControl(anchor, { 488, footerY + 32, 100, 22 }, "Done", function() main:ClosePopup() end)
 	main:OpenPopup(600, footerY + 68, "Setup details", controls, nil, nil, "close")
 end
@@ -949,9 +973,16 @@ function M.OpenPopup(configTab)
 		if initial and #pages.ready == 0 and #pages.review > 0 then page = "review" end
 		showPage(page, not initial)
 	end
-	local firstScan = true
+	local firstScan, scanFailed = true, false
 	local function refresh()
-		suggestions, report = scanner.Detect(configTab.build, controls.scenario.selIndex == 2, controls.duration.buf, nil, scanSettings())
+		local ok, entries, rows = pcall(scanner.Detect, configTab.build, controls.scenario.selIndex == 2, controls.duration.buf, nil, scanSettings())
+		scanFailed = not ok
+		if not ok then
+			ConPrintf("Auto-configure scan failed: %s", tostring(entries))
+			main:OpenMessagePopup("Scan failed", "No settings were changed. Try scanning again.")
+			return
+		end
+		suggestions, report = entries, rows
 		local set = configTab.configSets[configTab.activeConfigSetId]
 		local state = scanner.ScanState(suggestions)
 		if not set.autoActivity then scanner.RecordSettingChecks(configTab, set, report, nil, state.settings) end
@@ -1030,6 +1061,7 @@ function M.OpenPopup(configTab)
 	controls.empty.shown = function() return #controls.list.list == 0 end
 	controls.list.shown = function() return #controls.list.list > 0 end
 	controls.help = new("LabelControl"):LabelControl(anchor, { 12, 376, 0, 14 }, function()
+		if scanFailed then return colorCodes.WARNING .. "Previous results. Scan again before applying." end
 		if manualDirty then return colorCodes.WARNING .. "Settings changed. Scan again." end
 		local state = scanner.ScanState(suggestions)
 		if state and state.previewError then return "^1Preview failed: " .. state.previewError:match("^[^\n]*") .. " Click Scan again." end
@@ -1047,7 +1079,7 @@ function M.OpenPopup(configTab)
 	end)
 	controls.save.enabled = function()
 		local state = scanner.ScanState(suggestions)
-		return not manualDirty and pendingCount() > 0 and controls.duration.buf == controls.duration.scanned
+		return not scanFailed and not manualDirty and pendingCount() > 0 and controls.duration.buf == controls.duration.scanned
 		and not state.previewError and scanner.ScanIsCurrent(state)
 		and preferences.Key(state.settings) == preferences.Key(scanSettings()) and not scanner.SelectionError(configTab, suggestions) end
 	controls.details = new("ButtonControl"):ButtonControl(anchor, { 12, 408, 136, 22 }, "Full scan...", function() M.OpenReport(report) end)
@@ -1064,6 +1096,7 @@ function M.OpenPopup(configTab)
 	controls.samples.tooltipText = "Known numbers for Stun or overkill."
 	controls.close = new("ButtonControl"):ButtonControl(anchor, { 648, 408, 100, 22 }, "Cancel", function() main:ClosePopup() end)
 	refresh()
+	if scanFailed then return end
 	main:OpenPopup(760, 446, "Auto-configure", controls, nil, nil, "close")
 end
 
