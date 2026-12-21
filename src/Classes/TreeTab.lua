@@ -1061,9 +1061,12 @@ function TreeTabClass:SetPowerReportDepth(depth)
 	end
 	tab.nodePowerMaxDepth = depth
 	if self.viewer.showHeatMap then
-		local expanding = oldDepth and (not depth or depth > oldDepth)
-		local keepReport = expanding and not self.build.buildFlag and self.powerReportRevision == self.build.outputRevision
-		self:SetPowerCalc(tab.powerStat, keepReport)
+		-- Increasing the depth only adds candidates. Shrinking it must
+		-- clear out-of-range scores and recompute the heatmap maxima.
+		local expanding = oldDepth and (not depth or depth > oldDepth) and not self.build.buildFlag
+		local reuse = expanding and not tab.powerBuildFlag and tab.powerMax ~= nil
+		self:SetPowerCalc(tab.powerStat, expanding and self.powerReportRevision == self.build.outputRevision)
+		tab.reusePowerScores = reuse
 	else
 		tab.powerBuildFlag = true
 		tab.reusePowerScores = nil

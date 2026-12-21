@@ -331,8 +331,8 @@ describe("Power report scalar precalculation", function()
 		assert.is_not_nil(next(tab.fullDPSPowerCache.singles))
 		local finish = countCalculations(tab)
 		tab:PowerBuilder(nil, 1)
-		-- The null observation still runs for relevance pruning.
-		assert.are.equal(1, finish())
+		-- Reusing the skipped scores also avoids another baseline observation.
+		assert.are.equal(0, finish())
 		assert.same(prior, snapshotPower(tab))
 		tab:BuildOutput()
 		assert.is_nil(tab.fullDPSPowerCache)

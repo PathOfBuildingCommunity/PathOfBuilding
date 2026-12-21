@@ -13,7 +13,6 @@ local POWER_METRIC_CACHE_MAX_ENTRIES = 10000
 local POWER_INPUT_GRACE_MS = 200
 local FULL_POWER_REPORT_GC_PAUSE = 220
 local powerReportCollectorPrimed = setmetatable({ }, { __mode = "k" })
-local hitDPS = { stat = "TotalDPS" }
 
 -- The Life checkpoint also finalises Mana and the player attributes.
 -- Leech and minion stats still need the offence or minion pass.
@@ -593,7 +592,7 @@ end
 ---@param disableRelevance boolean? Private validation opt-out; never persisted.
 ---@param reportGeneration integer? Generation owned by BuildPower.
 ---@param list PowerReportListControl? Omit for a complete synchronous report.
----@param reuse boolean? Only the visible report columns or rows changed.
+---@param reuse boolean? The view changed or the same search expanded.
 function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration, list, reuse)
 	reportGeneration = reportGeneration or self.powerBuilderGeneration
 	local function reportCancelled()
@@ -619,11 +618,12 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration, list, re
 		stopAfterPlayerStat = playerStatCheckpoints[stat],
 	}
 	local calcFunc, calcBase = self:GetMiscCalculator()
+	local baseValue = useSingleStat and data.powerStatList.GetFromOutput(calcBase, self.powerStat)
 	local metrics
 	local cacheField
 	if stat == "FullDPS" and reportGeneration then
 		cacheField = "fullDPSPowerCache"
-	elseif (stat == "TotalDPS" or stat == "Life") and calcOptions.skipEHP and not useFullDPS then
+	elseif stat == "TotalDPS" or calcOptions.stopAfterPlayerStat then
 		cacheField = "powerMetricCache"
 	end
 	if cacheField then
@@ -685,7 +685,7 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration, list, re
 			key = singleKey or pathMetricKey(override.addNodes or override.removeNodes, override.removeNodes ~= nil)
 			entry = entries[key]
 			if entry and entry[stat] ~= nil then
-				return entry[stat] - data.powerStatList.GetFromOutput(calcBase, self.powerStat)
+				return entry[stat] - baseValue
 			end
 		end
 		if node then
@@ -694,24 +694,21 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration, list, re
 		end
 		local output, skipped, canReuseFullDPS = calcPower(override, singleKey)
 		if useSingleStat then
-			if entries and (stat ~= "FullDPS" or canReuseFullDPS) and (entry or metrics.count < POWER_METRIC_CACHE_MAX_ENTRIES) then
+			local value = data.powerStatList.GetFromOutput(output, self.powerStat)
+			if entries and (stat ~= "FullDPS" or canReuseFullDPS or skipped) and (entry or metrics.count < POWER_METRIC_CACHE_MAX_ENTRIES) then
 				if not entry then
 					entry = { }
 					entries[key] = entry
 					metrics.count = metrics.count + 1
 				end
-				-- When relevance bypasses a candidate it only proves the requested
-				-- stat. Likewise, a Life-only pass cannot supply an offensive stat.
-				if canReuseFullDPS and stat == "FullDPS" then
-					entry.FullDPS = data.powerStatList.GetFromOutput(output, self.powerStat)
-				elseif output.Life ~= nil and (not skipped or stat == "Life") then
+				-- A skipped candidate only proves the requested value. A
+				-- completed Hit DPS calculation can also supply player Life.
+				entry[stat] = value
+				if stat == "TotalDPS" and not skipped then
 					entry.Life = output.Life
 				end
-				if stat == "TotalDPS" and (output.TotalDPS ~= nil or output.Minion and output.Minion.TotalDPS ~= nil) then
-					entry.TotalDPS = data.powerStatList.GetFromOutput(output, hitDPS)
-				end
 			end
-			return self:CalculatePowerStat(self.powerStat, output, calcBase)
+			return value - baseValue
 		end
 		local offence, defence = self:CalculateCombinedOffDefStat(output, calcBase)
 		return { offence = offence, defence = defence }
@@ -738,7 +735,7 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration, list, re
 	local distanceMap = { }
 	local distanceList = { }
 	local masteryNodeList = { }
-	local newPowerMax = {
+	local newPowerMax = reuse and self.powerMax or {
 		singleStat = 0,
 		offence = 0,
 		offencePerPoint = 0,
