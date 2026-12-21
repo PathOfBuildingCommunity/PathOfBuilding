@@ -287,6 +287,7 @@ describe("TestConfigAuto", function()
 			local entry
 			for _, row in ipairs(report) do if row.var == var then entry = row end end
 			assert.is_true(assert(entry, var).derived, var)
+			assert.is_truthy(auto.CalculatedEffect(build, var), var)
 			entry.selected = true
 			assert.is_false(auto.Apply(build.configTab, { entry }), var)
 			assert.is_nil(build.configTab.input[var], var)

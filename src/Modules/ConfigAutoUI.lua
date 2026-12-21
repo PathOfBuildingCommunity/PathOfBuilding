@@ -767,16 +767,18 @@ function M.OpenDetails(config)
 		elseif value ~= row.value and state and state.outdated then
 			row.reason = "Saved as " .. value .. ". A fresh scan suggests " .. row.value .. ".\n" .. row.reason
 			row.value, row.status = value, "Outdated"
-		elseif row.status == "Left out" and not set.input[row.var] then
+		end
+		if optionsByName[row.var].type == "check" and not set.input[row.var] then
 			local calculated = scanner.CalculatedEffect(config.build, row.var)
-			if calculated then
+			if calculated and row.status == "Left out" then
 				row.value, row.status = "Active", "Calculated"
 				row.reason = calculated
+			elseif calculated then
+				row.value = "Off (active)"
+				row.reason = row.reason .. "\n" .. calculated
+			elseif base.input[row.var] == true then
+				row.reason = row.reason .. "\nIt remains enabled in the manual set but is disabled in the generated set."
 			end
-		end
-		-- A fresh scan may disagree with the saved setup or a player override.
-		if row.status ~= "Calculated" and optionsByName[row.var].type == "check" and base.input[row.var] == true and not set.input[row.var] then
-			row.reason = row.reason .. "\nIt remains enabled in the manual set but is disabled in the generated set."
 		end
 	end
 	if set and hasCustomModsOverride(set) then

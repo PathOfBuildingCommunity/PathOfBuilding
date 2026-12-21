@@ -1743,7 +1743,7 @@ function M.BuildSetup(build, base, mapping, settings, editedSet)
 		-- Optional rotation choices and observed counts stay in Advanced scan.
 		-- Include a skipped setting when it changed, or has a concrete source.
 		local skipped = entry.review and not (entry.choices or entry.numeric or shrines.controlled[var] or entry.requires)
-		if kept or applied[var] or skipped or changed or entry.derived and derivedConditions[var] then
+		if kept or applied[var] or skipped or changed or entry.derived and (derivedConditions[var] or enemyConditions[var] or derivedEnemyConditions[var]) then
 			local option = optionsByName[var]
 			local estimated = not savedQuest[var] and (entry.assumption or entry.review)
 			local status = kept and "Kept" or not applied[var] and "Left out" or estimated and "Estimated" or "From build"
@@ -1774,11 +1774,12 @@ end
 -- Details opens after the native calculation. A conditional modifier such as
 -- Onslaught on kill can be active even though the scan left its box off.
 function M.CalculatedEffect(build, var)
-	local condition = derivedConditions[var]
+	local condition = derivedConditions[var] or enemyConditions[var] or derivedEnemyConditions[var]
 	local env = build.calcsTab.mainEnv
-	if condition and env and env.player.modDB:GetCondition(condition) then
-		local text = "PoB includes this effect with the checkbox off." .. conditionReason(env.player, condition, build)
-		for _, source in ipairs(env.player.modDB:Tabulate("FLAG", nil, "Condition:" .. condition)) do
+	local actor = env and (derivedConditions[var] and env.player or env.enemy)
+	if condition and actor and actor.modDB:GetCondition(condition) then
+		local text = "PoB includes this effect with the checkbox off." .. conditionReason(actor, condition, build)
+		for _, source in ipairs(actor.modDB:Tabulate("FLAG", nil, "Condition:" .. condition)) do
 			for _, tag in ipairs(source.mod) do
 				if tag.type == "Condition" and tag.var == "KilledRecently" and not tag.neg then
 					return text .. "\nKilled Recently activates this in PoB. Actual uptime can vary."
