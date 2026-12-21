@@ -155,10 +155,10 @@ function doActorLifeMana(actor)
 	end
 	local manaConv = modDB:Sum("BASE", nil, "ManaConvertToArmour")
 	output.Mana = round(calcLib.val(modDB, "Mana") * (1 - manaConv / 100))
-	local base = modDB:Sum("BASE", nil, "Mana")
-	local inc = modDB:Sum("INC", nil, "Mana")
-	local more = modDB:More(nil, "Mana")
 	if breakdown then
+		local base = modDB:Sum("BASE", nil, "Mana")
+		local inc = modDB:Sum("INC", nil, "Mana")
+		local more = modDB:More(nil, "Mana")
 		if inc ~= 0 or more ~= 1 or manaConv ~= 0 then
 			breakdown.Mana = { }
 			breakdown.Mana[1] = s_format("%g ^8(base)", base)
