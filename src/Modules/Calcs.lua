@@ -587,6 +587,7 @@ local function getSkillCosts(env, skill, index, setup)
 	probe.mode = env.mode
 	probe.player.mainSkill = target
 	calcs.perform(probe, true, "SkillCosts")
+	probe.reportCache = nil
 	return probe.player.output, target.skillData
 end
 
@@ -607,7 +608,7 @@ function calcs.buildOutput(build, mode)
 	env.player.output.FullDotDPS = fullDPS.TotalDotDPS
 
 	if mode == "MAIN" then
-		local setup = { skipBaseSnapshot = true, reuseBase = true }
+		local setup = { skipBaseSnapshot = true, reuseBase = true, costCache = { } }
 		for index, skill in ipairs(env.player.activeSkillList) do
 			local costs, skillData = getSkillCosts(env, skill, index, setup)
 			if costs then

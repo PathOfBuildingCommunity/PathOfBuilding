@@ -45,6 +45,11 @@ describe("Incremental passive report setup", function()
 		assert.is_nil(candidate({ addNodes = { }, spec = build.spec }))
 		assert.is_nil(candidate({ removeNodes = { } }, calcs.newQueryObserver()))
 		assert.are.equal(setup.reportCache, candidate({ removeNodes = { } }))
+
+		local costs = { costCache = { } }
+		assert.are.equal(costs.costCache, calcs.initEnv(build, "CALCULATOR", { }, costs).reportCache)
+		assert.is_nil(calcs.initEnv(build, "CALCULATOR", { conditions = { "Test" } }, costs).reportCache)
+		assert.is_nil(calcs.initEnv(build, "CALCULATOR", { }, costs, calcs.newQueryObserver()).reportCache)
 	end)
 
 	it("only shares simple scaling outside a jewel radius and rechecks the scale", function()

@@ -864,6 +864,10 @@ function calcs.initEnv(build, mode, override, specEnv, queryObserver)
 				end
 				env.reportCache = cache
 			end
+		elseif specEnv and specEnv.costCache and mode == "CALCULATOR" and not queryObserver and not next(override) then
+			-- MAIN checks several skills against the same unmodified build.
+			-- These probes consume costs only and share no state with reports.
+			env.reportCache = specEnv.costCache
 		end
 		env.build = build
 		env.data = build.data
@@ -900,7 +904,7 @@ function calcs.initEnv(build, mode, override, specEnv, queryObserver)
 		enemyDB.actor.player = env.player
 		env.modDB.actor.player = env.player
 
-		-- Passive power candidates consume no requirement warnings or breakdowns.
+		-- Private power and cost calculations consume no requirement warnings or breakdowns.
 		if not env.reportCache then
 			env.requirementsTableItems = { }
 			env.requirementsTableGems = { }
@@ -1951,7 +1955,7 @@ function calcs.initEnv(build, mode, override, specEnv, queryObserver)
 		-- Slot-only lookups are also safe for ordinary comparisons without a report cache.
 		-- Observed passes still need to record each socket dependency.
 		local slotProperties = mode == "CALCULATOR" and not env.queryObserver
-			and (override.addNodes or override.removeNodes) and hasOnlySlotProperties(env.modDB) and { }
+			and (env.reportCache or override.addNodes or override.removeNodes) and hasOnlySlotProperties(env.modDB) and { }
 
 		-- Process supports and put them into the correct buckets
 		env.crossLinkedSupportGroups = {}
@@ -2144,7 +2148,7 @@ function calcs.initEnv(build, mode, override, specEnv, queryObserver)
 								local appliedSupportList = {}
 								if not group.noSupports then
 									appliedSupportList = copyTable(supportLists[group] or supportLists[slotName][group], true)
-									-- Report candidates must still link supports, but do not rebuild live tooltips.
+									-- Private calculations must still link supports, but do not rebuild live tooltips.
 									if not env.reportCache then
 										group.displayGemList = copyTable(group.gemList, true)
 									end
