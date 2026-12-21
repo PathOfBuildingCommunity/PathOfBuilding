@@ -946,6 +946,7 @@ function ConfigTabClass:Load(xml, fileName)
 				configSet.autoBaseId = tonumber(node.attrib.autoBaseId)
 				configSet.autoSourceHash = node.attrib.autoSourceHash
 				configSet.autoBaseModsHash = node.attrib.autoBaseModsHash
+				configSet.autoNaturalCooldown = node.attrib.autoNaturalCooldown
 			end
 			self.configSetOrderList[index] = configSetId
 			self.configSets[configSetId].customModsList = { }
@@ -1034,6 +1035,7 @@ function ConfigTabClass:Save(xml)
 			child.attrib.autoActivity = configSet.autoActivity
 			child.attrib.autoBaseId = tostring(configSet.autoBaseId)
 			child.attrib.autoBaseModsHash = configSet.autoBaseModsHash
+			child.attrib.autoNaturalCooldown = configSet.autoNaturalCooldown
 			child.attrib.autoSourceHash = autoSetup.SourceHash(self, configSet)
 			if configSet.autoSettings then
 				local settings = autoPreferences.SaveNode(configSet.autoSettings)
@@ -1349,6 +1351,7 @@ function ConfigTabClass:CreateUndoState()
 	return {
 		configSetId = configSet.id,
 		autoBaseModsHash = configSet.autoBaseModsHash,
+		autoNaturalCooldown = configSet.autoNaturalCooldown,
 		autoSettings = configSet.autoSettings,
 		input = copyTable(configSet.input),
 		placeholder = copyTable(configSet.placeholder),
@@ -1377,6 +1380,7 @@ function ConfigTabClass:RestoreUndoState(state)
 		end
 		if state.autoBaseModsHash and configSet.autoActivity then
 			configSet.autoBaseModsHash = state.autoBaseModsHash
+			configSet.autoNaturalCooldown = state.autoNaturalCooldown
 			configSet.autoSettings = state.autoSettings
 		end
 		if state.customModsList then
@@ -1440,6 +1444,7 @@ function ConfigTabClass:CopyConfigSet(configSetId, newConfigSetName)
 	newConfigSet.title = newConfigSetName or configSet.title .. " (Copy)"
 	newConfigSet.autoActivity, newConfigSet.autoBaseId, newConfigSet.autoSettings = nil, nil, nil
 	newConfigSet.autoOverrides, newConfigSet.autoSourceHash, newConfigSet.autoBaseModsHash = nil, nil, nil
+	newConfigSet.autoNaturalCooldown = nil
 	t_insert(self.configSets, newConfigSet)
 	t_insert(self.configSetOrderList, newConfigSet.id)
 	self.modFlag = true

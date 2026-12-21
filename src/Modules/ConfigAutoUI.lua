@@ -38,6 +38,7 @@ local model = require("Modules.ConfigAutoModel")
 local preferences, plainText, policy = model.Preferences, model.Text, model.Policy
 local optionsByName = model.optionsByName
 local guided = require("Modules.ConfigAutoRulesBuild").Guided
+local bypassSkills = require("Modules.ConfigAutoRulesBuild").Choices.bypassSkills
 local windows = require("Modules.ConfigAutoRulesCombat").Windows
 local stuns = require("Modules.ConfigAutoRulesCombat").Stuns
 local options = require("Modules.ConfigOptions")
@@ -360,7 +361,7 @@ function M.Loaded(config)
 			-- the default unless the player recorded that value as an override.
 			local overrides = set.autoOverrides or { }
 			for var, value in pairs(set.input) do
-				if value == false and config.defaultState[var] == true and overrides[var] == nil then
+				if value == false and config.defaultState[var] == true and overrides[var] == nil and var ~= set.autoNaturalCooldown then
 					set.input[var] = true
 				end
 			end
@@ -432,6 +433,12 @@ local function regenerate(config, base, set, activity, stamp, reset)
 	if reset then set.autoOverrides = nil end
 	applyOverrides(draft.input, overrides)
 	set.autoBaseModsHash = customModsHash(base)
+	-- Distinguish the natural cooldown from legacy saves which unconditionally
+	-- turned off every default-on option. Only the main skill has this policy.
+	set.autoNaturalCooldown = nil
+	for var in pairs(bypassSkills) do
+		if applied[var] and applied[var].value == false then set.autoNaturalCooldown = var end
+	end
 	local changed = created or not scanner.SameSetupValues(set, draft)
 		or set.autoSettings ~= nil and preferences.Key(set.autoSettings, true) ~= preferences.Key(settings, true)
 	set.autoSettings = settings

@@ -1219,8 +1219,9 @@ rotation("ruthlessSupportMode", "AVERAGE",
 		{ val = "MAX", label = "Count only Ruthless hits at their native reduced frequency" } },
 		reason = string.format("One Ruthless hit every %g attacks.", count, rate, facts.seconds, count) }
 end, true)
-for var, skillName in pairs({ ColdSnapBypassCD = "Cold Snap", ConcPathBypassCD = "Consecrated Path of Endurance", FlickerStrikeBypassCD = "Flicker Strike",
-	VigilantStrikeBypassCD = "Vigilant Strike" }) do
+Choices.bypassSkills = { ColdSnapBypassCD = "Cold Snap", ConcPathBypassCD = "Consecrated Path of Endurance", FlickerStrikeBypassCD = "Flicker Strike",
+	VigilantStrikeBypassCD = "Vigilant Strike" }
+for var, skillName in pairs(Choices.bypassSkills) do
 	rotation(var, false,
 		"The actual personal main " .. skillName .. " uses charges to skip its cooldown.",
 		text.bypassCooldown.confirmation, function(facts)

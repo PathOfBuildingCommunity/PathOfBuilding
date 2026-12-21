@@ -1047,11 +1047,16 @@ local function runRuleRegistries(ctx)
 end
 
 -- Stage 8: an unsupported trigger or cast policy must not approve estimates
--- calculated under it. Every non-structural proposal is held for review and
--- coupled to the policy choice; the combined preview recalculates afterwards.
+-- calculated under it. Incoming event rates and the configured mapping kill
+-- rate do not use the main skill's cooldown. Keep hit and charge estimates
+-- coupled to the choice, even if part of the generation comes from blocks.
+local independentOfCooldown = {
+	conditionBlockedRecently = true, conditionBlockedAttackRecently = true, conditionBlockedSpellRecently = true,
+	conditionBlockedHitFromUniqueEnemyInPast10Sec = true, conditionSuppressedRecently = true, conditionKilledRecently = true,
+}
 local function holdForPolicy(ctx, policyVar, description, note, unresolved)
 	for var, entry in pairs(ctx.found) do
-		if not structural[var] then
+		if not structural[var] and not (choices.bypassSkills[policyVar] and independentOfCooldown[var]) then
 			entry.review, entry.selected = true, false
 			if unresolved then entry.unresolved, entry.status = true, "Main trigger source missing" end
 			entry.assumption = copyTable(entry.assumption or { description = description }, true)
@@ -1120,7 +1125,10 @@ local function resolveTriggerPolicies(ctx)
 			local value = rotationValue(env.configInput, policyVar)
 			local matches = ctx.planned and ctx.planned[policyVar] ~= nil or rotationValue(input, policyVar) == value
 			if not isValidChoice(proposal.choices, value) or not matches then
-				holdForPolicy(ctx, policyVar, "Confirm your main skill's cast mode first.",
+				local skill = choices.bypassSkills[policyVar]
+				local warning = skill and ("Choose whether to bypass the cooldown of " .. skill .. " in Advanced scan.")
+					or ("Choose a supported value for " .. StripEscapes(optionsByName[policyVar].label):gsub("[?:]$", "") .. " in Advanced scan.")
+				holdForPolicy(ctx, policyVar, warning,
 					"\nThe saved cast mode is unsupported or changed: " .. policyVar .. ".")
 			end
 		end
@@ -1612,6 +1620,10 @@ local function approveSetup(entries, base, edits, plan, baseline)
 					if var == "doomBlastSource" then preferred = base.input[var] or preferred end
 				elseif var == "bloodSandStance" then
 					preferred = preferred or optionsByName[var].list[1].val
+				elseif choices.bypassSkills[var] and optionsByName[var].defaultState then
+					-- An enabled native default is not proof of sustainable charges.
+					-- Re-scan on the natural cooldown unless the player edited it.
+					preferred = false
 				else
 					-- Random outcomes and player-specific rotation choices stay optional.
 					preferred = nil
