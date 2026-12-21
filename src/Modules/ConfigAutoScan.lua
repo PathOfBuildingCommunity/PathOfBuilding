@@ -1651,7 +1651,9 @@ local function approveSetup(entries, base, edits, plan, baseline)
 				entry.selected = true
 			end
 		end
-		if structural[var] and edits[var] ~= nil then
+		if entry.assumption and entry.settings and entry.settings.askAllAssumptions then
+			entry.selected = false
+		elseif structural[var] and edits[var] ~= nil then
 			entry.selected = false
 		elseif plan and structural[var] then
 			local projected = plan[var]

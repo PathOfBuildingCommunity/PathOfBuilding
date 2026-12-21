@@ -1065,7 +1065,11 @@ function ConfigTabClass:Save(xml)
 			local varData = varByName[k]
 			local explicitZero = v == 0 and varData ~= nil and varData.defaultState ~= 0
 				and (varData.type == "countAllowZero" or configSet.autoActivity ~= nil)
-			if explicitZero or v ~= self:GetDefaultState(k, type(v), configSetId) then
+			-- A list can display its first choice without creating an input.
+			-- Preserve an explicit generated choice (e.g. Blood Stance).
+			local explicitChoice = configSet.autoActivity and varData and varData.type == "list"
+				and not varData.defaultIndex and varData.defaultState ~= v
+			if explicitZero or explicitChoice or v ~= self:GetDefaultState(k, type(v), configSetId) then
 				local node = { elem = "Input", attrib = { name = k } }
 				if type(v) == "number" then
 					node.attrib.number = tostring(v)

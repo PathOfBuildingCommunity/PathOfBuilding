@@ -363,6 +363,9 @@ function M.Loaded(config)
 			-- Older generated sets wrote false for native default-on checkboxes; restore
 			-- the default unless the player recorded that value as an override.
 			local overrides = set.autoOverrides or { }
+			-- Save omits inputs equal to their displayed defaults. Restore
+			-- explicit edits and cleared inputs before recording the baseline.
+			applyOverrides(set.input, overrides)
 			for var, value in pairs(set.input) do
 				if value == false and config.defaultState[var] == true and overrides[var] == nil and var ~= set.autoNaturalCooldown then
 					set.input[var] = true

@@ -333,6 +333,11 @@ describe("TestConfigAuto", function()
 		assert.is_truthy(message:find("Blood and Sand alternates", 1, true))
 		local _, count = message:gsub("Choose the stance", "")
 		assert.is_true(count <= 1)
+		set.input.bloodSandStance = nil
+		require("Modules.ConfigAutoUI").Select(config, "boss")
+		assert.are.equal("BLOOD", config.input.bloodSandStance)
+		loadBuildFromXML(build:SaveDB("code"), "Generated Blood Stance")
+		assert.are.equal("BLOOD", build.configTab.input.bloodSandStance)
 	end)
 
 	it("marks a natively invalid setting failed and names the missing requirement", function()
