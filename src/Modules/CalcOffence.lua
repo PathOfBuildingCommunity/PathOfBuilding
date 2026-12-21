@@ -5289,8 +5289,8 @@ function calcs.offence(env, actor, activeSkill)
 						}
 					end
 				end
-				-- Draugurflames deal a share of the strongest single Ignite as Fire damage over time, and can't be modified directly
-				if skillModList:Flag(nil, "Draugurflames") then
+				-- Draugurflames require an Ignite. See https://poedb.tw/us/The_Draugurs_Lantern
+				if globalOutput.IgniteDuration > 0 and activeIgnites > 0 and skillModList:Flag(nil, "Draugurflames") then
 					local resist = calcResistForType("Fire", dotCfg)
 					local takenInc = enemyDB:Sum("INC", dotCfg, "DamageTaken", "DamageTakenOverTime", "FireDamageTaken", "FireDamageTakenOverTime", "ElementalDamageTaken")
 					local takenMore = enemyDB:More(dotCfg, "DamageTaken", "DamageTakenOverTime", "FireDamageTaken", "FireDamageTakenOverTime", "ElementalDamageTaken")
