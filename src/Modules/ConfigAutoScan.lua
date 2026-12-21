@@ -390,7 +390,7 @@ local function sourceLines(env)
 				for _, line in ipairs(item[field] or { }) do
 					if not line.disabled and item:CheckModLineVariant(line) then
 						t_insert(lines, { text = itemLib.applyRange(line.line, line.range or 1, line.valueScalar, line.corruptedRange),
-							source = slot .. ": " .. item.name, order = #lines + 1 })
+							mods = not line.extra and line.modList, source = slot .. ": " .. item.name, order = #lines + 1 })
 					end
 				end
 			end
@@ -405,8 +405,10 @@ local function sourceLines(env)
 			if radius.type == "Other" and radius.nodes and radius.nodes[node.id] then changed = true end
 		end
 		if not changed and node.type ~= "Mastery" then
-			for _, text in ipairs(node.sd or { }) do
-				t_insert(lines, { text = text, source = "Passive: " .. node.dn, order = #lines + 1 })
+			for index, text in ipairs(node.sd or { }) do
+				local parsed = node.mods and node.mods[index]
+				t_insert(lines, { text = text, mods = parsed and not parsed.extra and parsed.list,
+					source = "Passive: " .. node.dn, order = #lines + 1 })
 			end
 		end
 	end

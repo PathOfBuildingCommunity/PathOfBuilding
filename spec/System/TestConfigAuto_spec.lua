@@ -75,6 +75,19 @@ describe("TestConfigAuto", function()
 		gems("Fireball 20/0  1\n")
 	end)
 
+	it("uses parsed triggers without turning a conditional source into a guaranteed buff", function()
+		-- https://poedb.tw/us/Disintegrator and https://poedb.tw/us/Garb_of_the_Ephemeral
+		equip("25% chance to gain a Siphoning Charge when you use a Skill\nAdds 20 to 26 Physical Damage to Attacks and Spells per Siphoning Charge"
+			.. "\nGain a Divine Charge on Hit\nYou gain Divinity for 10 seconds on reaching maximum Divine Charges")
+		local found = scan()
+		for _, var in ipairs({ "useSiphoningCharges", "buffDivinity" }) do
+			local entry = assert(found[var], var)
+			assert.is_true(entry.review)
+			assert.is_false(entry.selected)
+			assert.is_truthy(entry.reason:find("Auto Source", 1, true))
+		end
+	end)
+
 	it("scans without writing inputs, placeholders, controls, undo, modFlag or the calculation cache", function()
 		equip("10% chance to gain a Frenzy Charge on Hit")
 		local config = build.configTab

@@ -67,6 +67,7 @@ function modLib.createMod(modName, modType, modVal, ...)
 end
 local modParserModule = LoadModule("Modules/ModParser")
 modLib.parseMod = modParserModule.parseMod
+modLib.parseModTrigger = modParserModule.parseModTrigger
 modLib.parseModCache = modParserModule.parseModCache
 
 function modLib.parseTags(line)

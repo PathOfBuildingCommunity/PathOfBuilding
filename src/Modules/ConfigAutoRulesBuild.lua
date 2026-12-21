@@ -431,39 +431,44 @@ function Advanced.Detect(context)
 			end
 		end
 	end
+	local triggers = { }
 	for _, line in ipairs(context.lines) do
-		local text = model.NormalizeLine(line.text)
-		local reason = line.source .. "\n" .. line.text .. "\nConfirm the trigger and duration."
-		local siphoningChance = tonumber(text:match("^([%d%.]+)%% chance to gain a siphoning charge when you use a skill$")) or 0
-		local challengerChance = tonumber(text:match("^([%d%.]+)%% chance to gain a challenger charge when you hit a rare or unique enemy while in blood "
-			.. "stance$")) or 0
-		if siphoningChance > 0 and selfCast then
+		local trigger = modLib.parseModTrigger(model.NormalizeLine(line.text), line.mods)
+		if trigger then
+			trigger.source = line.source .. "\n" .. line.text
+			t_insert(triggers, trigger)
+		end
+	end
+	for _, trigger in ipairs(triggers) do
+		local kind = trigger.name
+		local reason = trigger.source .. "\nConfirm the trigger and duration."
+		if kind == "SiphoningOnSkillUse" and selfCast then
 			emit("useSiphoningCharges", reason, true, "Use Siphoning Charges from skill use?")
-		elseif text == "gain a blitz charge on critical strike" and context.selfHit and (mainOutput.CritChance or 0) > 0 then
+		elseif kind == "BlitzOnCrit" and context.selfHit and (mainOutput.CritChance or 0) > 0 then
 			emit("useBlitzCharges", reason, true, "Use Blitz Charges from your crits?")
-		elseif challengerChance > 0 and context.selfHit then
+		elseif kind == "ChallengerOnHit" and context.selfHit then
 			emit("useChallengerCharges", reason, true, "Use Challenger Charges (Blood Stance)?")
-		elseif text:match("^gain a challenger charge when you kill an enemy while in sand stance$") and policy.KillRate(context, "player") > 0
+		elseif kind == "ChallengerOnKill" and policy.KillRate(context, "player") > 0
 			and policy.MainKillActor(env) == "player" then
 			emit("useChallengerCharges", reason, true, "Use Challenger Charges (Sand Stance)?")
-		elseif text:match("^gain her embrace for %d+ seconds when you ignite an enemy$") and context.selfHit and (mainOutput.IgniteChance or 0) > 0
+		elseif kind == "HerEmbrace" and context.selfHit and (mainOutput.IgniteChance or 0) > 0
 			and (mainOutput.IgniteDPS or 0) > 0 then
 			emit("buffHerEmbrace", reason, true, "Keep Her Embrace by igniting enemies?")
-		elseif text:match("^you gain divinity for %d+ seconds on reaching maximum divine charges$") and context.selfHit then
-			for _, generator in ipairs(context.lines) do
-				if model.NormalizeLine(generator.text) == "gain a divine charge on hit" then
-					emit("buffDivinity", reason .. "\n" .. generator.text, true, "Include the Divinity window?")
+		elseif kind == "Divinity" and context.selfHit then
+			for _, generator in ipairs(triggers) do
+				if generator.name == "DivineOnHit" then
+					emit("buffDivinity", reason .. "\n" .. generator.source, true, "Include the Divinity window?")
 				end
 			end
-		elseif text == "your hits permanently intimidate enemies that are on full life" and context.selfHit then
+		elseif kind == "ChampionIntimidate" and context.selfHit then
 			emit("conditionChampionIntimidate", reason, true, "Did you hit it while on full Life?")
-		elseif text:match("^bow attacks sacrifice a random damageable minion to fire %d+ additional arrows?$") and selfCast
+		elseif kind == "SacrificeMinionOnAttack" and selfCast
 			and main.skillTypes[SkillType.Attack] and main.skillTypes[SkillType.Projectile] and otherMinion then
 			emit("conditionSacrificeMinion", reason, true, "Do you keep minions for bow sacrifices?")
-		elseif text == "bleeding you inflict is reflected to you" and context.selfHit and (mainOutput.BleedDPS or 0) > 0
+		elseif kind == "ReflectBleed" and context.selfHit and (mainOutput.BleedDPS or 0) > 0
 			and not env.player.modDB:Flag(nil, "BleedImmune") and (mainOutput.BleedAvoidChance or 0) < 100 then
 			emit("conditionBleeding", reason, true, "Are you Bleeding from reflected bleeds?")
-		elseif text == "poison you inflict is reflected to you if you have fewer than 100 poisons on you"
+		elseif kind == "ReflectPoison"
 			and context.selfHit and (mainOutput.PoisonDPS or 0) > 0
 			and not env.player.modDB:Flag(nil, "PoisonImmune") and (mainOutput.PoisonAvoidChance or 0) < 100 then
 			emit("conditionPoisoned", reason, true, "Are you Poisoned by reflected poisons?")
@@ -472,33 +477,19 @@ function Advanced.Detect(context)
 				emit("multiplierPoisonOnSelf", reason .. "\nUses your poisons, capped at 100.", true, "Use approximately " .. count .. " reflected Poisons on yourself?",
 					count, { "conditionPoisoned" })
 			end
-		end
-		-- Withered on hit from gear or passives. The curse-cast variant uses the
-		-- same native SelfCast<Curse> condition ModParser attaches to the line.
-		local witherChance, witherDuration = text:match("^([%d%.]+)%% chance to inflict withered for ([%d%.]+) seconds on hit$")
-		local castDuration, castCurse = text:match("^inflict withered for ([%d%.]+) seconds on hit if you've cast (.-) in the past %d+ seconds$")
-		if castCurse and env.player.modDB:GetCondition("SelfCast" .. castCurse:gsub("^%l", string.upper):gsub(" %l", string.upper):gsub(" ", "")) then
-			witherChance, witherDuration = 100, castDuration
-		end
-		witherChance, witherDuration = math.min(100, tonumber(witherChance) or 0), tonumber(witherDuration) or 0
-		if selfHit and rate > 0 and witherChance > 0 and witherDuration > 0 then
+		elseif kind == "WitherOnHit" and selfHit and rate > 0 and trigger.duration > 0
+			and (not trigger.condition or env.player.modDB:GetCondition(trigger.condition)) then
+			local witherChance, witherDuration = math.min(100, trigger.chance), trigger.duration
 			local count = math.min(15, math.floor(rate * witherChance / 100 * math.min(seconds, witherDuration)))
 			if count > 0 then
 				emit("multiplierWitheredStackCount", reason .. "\nUses " .. name .. "'s successful hit rate, " .. witherChance .. "% chance and the base "
 					.. witherDuration .. "s duration within " .. seconds .. "s; capped at 15.", true, "Maintain approximately "
 					.. count .. " Withered stacks from your hits?", count)
 			end
-		end
-		for _, charge in ipairs({ "Power", "Frenzy", "Endurance" }) do
-			local lower = charge:lower()
-			local chance = text:match("^([%d%.]+)%% chance to grant an? " .. lower .. " charge to nearby allies on hit$")
-			if otherMinion and context.selfHit and chance and tonumber(chance) > 0 then
-				emit("minionsUse" .. charge .. "Charges", reason, true, "Do your nearby minions build " .. charge .. " Charges from your hits?")
-			end
-			local ownChance = tonumber(text:match("^minions have ([%d%.]+)%% chance to gain an? " .. lower .. " charge on hit$")) or 0
-			if env.minion and ownChance > 0 and rate > 0 then
-				emit("minionsUse" .. charge .. "Charges", reason, true, "Do your minions build " .. charge .. " Charges from their hits?")
-			end
+		elseif kind == "GrantChargeOnHit" and otherMinion and context.selfHit then
+			emit("minionsUse" .. trigger.charge .. "Charges", reason, true, "Do your nearby minions build " .. trigger.charge .. " Charges from your hits?")
+		elseif kind == "MinionChargeOnHit" and env.minion and rate > 0 then
+			emit("minionsUse" .. trigger.charge .. "Charges", reason, true, "Do your minions build " .. trigger.charge .. " Charges from their hits?")
 		end
 	end
 end
