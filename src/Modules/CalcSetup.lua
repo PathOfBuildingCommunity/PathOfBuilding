@@ -829,7 +829,7 @@ function calcs.initEnv(build, mode, override, specEnv, queryObserver)
 		---@field minion Actor?
 		env = { queryObserver = queryObserver }
 		-- A Power Report owns this cache for one traversal. Observed calculations
-		-- must still read every dependency, including those of a path prefix.
+		-- must still read every dependency, including absent modifiers.
 		local cache = specEnv and specEnv.reportCache
 		if cache and not queryObserver and mode == "CALCULATOR" and (override.addNodes or override.removeNodes) then
 			for key in pairs(override) do

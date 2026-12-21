@@ -997,44 +997,6 @@ describe("Power report relevance", function()
 		assert.are.equal(50, changed.power.pathPower)
 	end)
 
-	it("requires an exact predecessor and checks changed flags, mastery effects and radius membership", function()
-		local calcs = build.calcsTab.calcs
-		local base = calcs.newQueryObserver()
-		base:Query("INC", 0, 0, nil, "Damage")
-		base.recorded = true
-		base:Seal()
-		local filter = calcs.newNodeRelevance(build.calcsTab.mainEnv, base, { })
-		local root, prefix = { }, { }
-		prefix.path = { prefix, root }
-		local mastery = { type = "Mastery", pathDist = 3 }
-		mastery.path = { mastery, prefix, root }
-		prefix.linked = { mastery }
-		local _, observer = filter:BeginPath(prefix, nil, 3)
-		local rad = { [-2] = true }
-		observer:Query("INC", ModFlag.Spell, 0, nil, "Damage")
-		observer:RecordPath({ radiusJewelList = { { nodes = rad } }, extraRadiusNodeList = { }, grantedPassives = { } })
-		filter:FinishPath(prefix, observer, 0)
-		local function effect(id, name)
-			return { id = id, type = "Mastery", name = "Test", modList = { modLib.createMod(name, "INC", 5, "Test", ModFlag.Spell) } }
-		end
-		local unused = effect(-1, "Unused")
-		assert.are.equal(0, filter:BeginPath(mastery, unused, 3).FullDPS)
-		assert.is_nil((filter:BeginPath(mastery, effect(-1, "Damage"), 3)))
-		assert.is_nil((filter:BeginPath(mastery, effect(-2, "Unused"), 3)))
-		mastery.path[3] = { }
-		assert.is_nil((filter:BeginPath(mastery, unused, 3)))
-		prefix.path = { prefix, mastery.path[3] }
-		assert.is_nil((filter:BeginPath(mastery, unused, 3)))
-		-- An unsafe observation must never establish a reusable prefix.
-		local unsafe = calcs.newNodeRelevance(build.calcsTab.mainEnv, base, { })
-		local _, partial = unsafe:BeginPath(prefix, nil, 3)
-		partial:RecordPath(build.calcsTab.mainEnv)
-		partial.unsafe = "cached calculation"
-		unsafe:FinishPath(prefix, partial, 20)
-		assert.is_nil((unsafe:BeginPath(mastery, unused, 3)))
-	end)
-
-
 	it("preserves every node, mastery, cluster and maximum in a synchronous report", function()
 		assertReportParity()
 	end)

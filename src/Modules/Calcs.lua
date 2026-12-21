@@ -85,7 +85,6 @@ end
 
 ---@class MiscCalculatorOptions
 ---@field queryObserver table? Private execution-scoped modifier observer.
----@field pathObserver table? Observe only an independent Full DPS report calculation.
 ---@field reportSetup table? Base modifiers scoped to a single PowerBuilder run.
 ---@field skipEHP boolean? Skip effective hit pool and maximum hit estimations.
 ---@field skipFullDPS boolean? Skip the Full DPS roll-up.
@@ -110,13 +109,11 @@ function calcs.getMiscCalculator(build)
 		env.player.output.FullDPS = fullDPS.combinedDPS
 		env.player.output.FullDotDPS = fullDPS.TotalDotDPS
 	end
-	local observeCombined = not usedFullDPS and independentPlayerSkill(env.player.mainSkill)
 	local withoutBaseSnapshot = { skipBaseSnapshot = true }
 	return function(override, useFullDPS, options)
 		local calculateFullDPS = usedFullDPS and not (options and options.skipFullDPS) and (useFullDPS ~= false or build.viewMode == "TREE")
 		local specEnv = not calculateFullDPS and (options and options.reportSetup or withoutBaseSnapshot) or nil
-		local pathObserver = observeCombined and options and options.pathObserver
-		local env, cachedPlayerDB, cachedEnemyDB, cachedMinionDB = calcs.initEnv(build, "CALCULATOR", override, specEnv, options and options.queryObserver or pathObserver)
+		local env, cachedPlayerDB, cachedEnemyDB, cachedMinionDB = calcs.initEnv(build, "CALCULATOR", override, specEnv, options and options.queryObserver)
 		-- Trigger-source calculations shared by this override's main and Full DPS passes
 		env.triggerSourceCache = { }
 		-- Nested skill and Full DPS calculations need the complete output.
@@ -129,9 +126,6 @@ function calcs.getMiscCalculator(build)
 		-- An ordinary skill pass can retain the environment in GlobalCache.
 		env.reportCache = nil
 		if fallback and not env.player.mainSkill.mirage and not next(env.triggerSourceCache) then
-			if pathObserver then
-				pathObserver:RecordPath(env)
-			end
 			return env.player.output, true
 		end
 		if calculateFullDPS then
@@ -217,22 +211,15 @@ function calcs.getFullDPSPowerCalculator(build, calculate)
 		if options and options.queryObserver then
 			return calculate(override, useFullDPS, options)
 		end
-		local pathObserver = options and options.pathObserver
 		local specEnv
 		if template and not (override and override.spec and override.spec ~= build.spec) then
 			local p, e, m = specCopy(template)
-			if pathObserver then
-				p.queryObserver, e.queryObserver = pathObserver, pathObserver
-				if m then
-					m.queryObserver = pathObserver
-				end
-			end
 			specEnv = { cachedPlayerDB = p, cachedEnemyDB = e, cachedMinionDB = m }
 		else
 			specEnv = { useBaseSnapshotAsParent = true }
 		end
 		specEnv.reportCache = options and options.reportSetup and options.reportSetup.reportCache
-		local env, cachedPlayerDB, cachedEnemyDB, cachedMinionDB = calcs.initEnv(build, "CALCULATOR", override, specEnv, pathObserver)
+		local env, cachedPlayerDB, cachedEnemyDB, cachedMinionDB = calcs.initEnv(build, "CALCULATOR", override, specEnv)
 		-- A passive change may alter which skills contribute.
 		local lastSkill = lastIndependentPowerSkill(env)
 		if not lastSkill then
@@ -241,11 +228,8 @@ function calcs.getFullDPSPowerCalculator(build, calculate)
 		local fullDPS = calcs.calcFullDPS(build, "CALCULATOR", override, {
 			preparedEnv = env, lastPowerSkill = lastSkill,
 			cachedPlayerDB = cachedPlayerDB, cachedEnemyDB = cachedEnemyDB, cachedMinionDB = cachedMinionDB,
-		}, pathObserver)
+		})
 		env.reportCache = nil
-		if pathObserver and not pathObserver.unsafe and not next(env.triggerSourceCache) then
-			pathObserver:RecordPath(env)
-		end
 		-- The report can retain this scalar within the same build revision.
 		-- Source-dependent candidates above run the ordinary calculator instead.
 		return { FullDPS = fullDPS.combinedDPS }, true
@@ -304,9 +288,6 @@ function calcs.calcFullDPS(build, mode, override, specEnv, queryObserver)
 				fullEnv.player.mainSkill = activeSkill
 				local lastPowerSkill = specEnv and specEnv.lastPowerSkill == activeSkill
 				calcs.perform(fullEnv, true, lastPowerSkill and "FullDPS" or nil)
-				if queryObserver and queryObserver.changed and activeSkill.mirage then
-					queryObserver.unsafe = "mirage calculation"
-				end
 				usedEnv = fullEnv
 				local minionName = nil
 				if activeSkill.minion or usedEnv.minion then

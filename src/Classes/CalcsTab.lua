@@ -612,28 +612,14 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration, deferPat
 	if useFullDPS and calcBase.FullDPS ~= nil then
 		calcFunc = self.calcs.getFullDPSPowerCalculator(self.build, calcFunc)
 	end
-	local function calcPower(override, pathNode, effectNode)
+	local function calcPower(override)
 		if relevance and relevance:CanSkip(override) then
 			return relevance.output, true
 		end
-		local observation
-		if stat == "FullDPS" and pathNode and relevance and relevance.enabled then
-			local prior
-			prior, observation = relevance:BeginPath(pathNode, effectNode, self.nodePowerMaxDepth)
-			if prior then
-				return prior, false, true
-			end
-			calcOptions.pathObserver = observation
-		end
 		local output, canReuseFullDPS = calcFunc(override, useFullDPS, calcOptions)
-		if observation then
-			calcOptions.pathObserver = nil
-			local score = canReuseFullDPS and data.powerStatList.GetFromOutput(output, self.powerStat)
-			relevance:FinishPath(pathNode, observation, score)
-		end
 		return output, false, canReuseFullDPS
 	end
-	local function calcNodePower(override, singleKey, pathNode, effectNode)
+	local function calcNodePower(override, singleKey)
 		local entries, key, entry
 		if metrics then
 			entries = singleKey and metrics.singles or metrics.paths
@@ -643,7 +629,7 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration, deferPat
 				return entry[stat] - data.powerStatList.GetFromOutput(calcBase, self.powerStat)
 			end
 		end
-		local output, skipped, canReuseFullDPS = calcPower(override, pathNode, effectNode)
+		local output, skipped, canReuseFullDPS = calcPower(override)
 		if useSingleStat then
 			if entries and (stat ~= "FullDPS" or canReuseFullDPS) and (entry or metrics.count < POWER_METRIC_CACHE_MAX_ENTRIES) then
 				if not entry then
@@ -726,9 +712,9 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration, deferPat
 		return not assignedNodeId or assignedNodeId == node.id
 	end
 
-	local function calculatePathPower(power, buildOverride, updatePathPower, pathNode, effectNode)
+	local function calculatePathPower(power, buildOverride, updatePathPower)
 		local function calculate()
-			power.pathPower = calcNodePower(buildOverride(), nil, pathNode, effectNode)
+			power.pathPower = calcNodePower(buildOverride())
 			if updatePathPower then
 				updatePathPower(power.pathPower)
 			end
@@ -760,7 +746,7 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration, deferPat
 						return { addNodes = pathNodes }
 					end, effectNode and function(score)
 						node.power.pathPower = m_max(node.power.pathPower or 0, score)
-					end, node, effectNode)
+					end)
 				else
 					power.pathPower = power.singleStat
 				end
