@@ -209,8 +209,12 @@ function calcs.copyActiveSkill(env, mode, skill)
 	end
 
 	local newSkill = calcs.createActiveSkill(activeEffect, skill.supportList, skill.actor, skill.socketGroup, skill.summonSkill)
-	local newEnv, _, _, _ = calcs.initEnv(env.build, mode, env.override, nil, env.queryObserver)
-	calcs.buildActiveSkillModList(newEnv, newSkill)
+	-- The copied skill needs its own environment, but never a base snapshot
+	-- for another pass. Preserve private report setup for the same override.
+	local setup = { skipBaseSnapshot = true, reportCache = env.reportCache }
+	local newEnv = calcs.initEnv(env.build, mode, env.override, setup, env.queryObserver)
+	local prep = newEnv.reportCache and newEnv.reportCache.skillPrep
+	calcs.buildActiveSkillModList(newEnv, newSkill, prep and prep.stats)
 	newSkill.skillModList = new("ModList"):ModList(newSkill.baseSkillModList)
 	if newSkill.minion then
 		newSkill.minion.modDB = new("ModDB"):ModDB(nil, env.queryObserver)

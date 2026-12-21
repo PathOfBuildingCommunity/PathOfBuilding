@@ -50,6 +50,7 @@ local function calculateMirage(env, config)
 
 		newEnv.player.mainSkill = newSkill
 		calcs.perform(newEnv)
+		newEnv.reportCache = nil
 		config.postCalcFunc(env, newSkill, newEnv)
 	else
 		config.mirageSkillNotFoundFunc(env, config)
