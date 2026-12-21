@@ -907,7 +907,7 @@ describe("Power report relevance", function()
 		assertReportParity()
 	end)
 
-	it("disables pruning when Reflection reuses a calculated active skill", function()
+	it("evaluates Reflection with the current passive and observes its source attack", function()
 		build.itemsTab:CreateDisplayItemFromRaw("Rarity: UNIQUE\nThe Saviour\nLegion Sword\nImplicits: 0\nTriggers Level 20 Reflection when Equipped")
 		build.itemsTab:AddDisplayItem()
 		build.skillsTab:PasteSocketGroup("Cyclone 20/0  1")
@@ -921,7 +921,18 @@ describe("Power report relevance", function()
 		runCallback("OnFrame")
 		assert.are.equal("UniqueMirageWarriors", build.skillsTab.socketGroupList[build.mainSocketGroup].gemList[1].skillId)
 		local observation = auditedRecording()
-		assert.are.equal("cached calculation", observation.unsafe)
+		assert.is_nil(observation.unsafe)
+		assert.is_not_nil(observation.queries.PhysicalDamage)
+		local calc, base = build.calcsTab:GetMiscCalculator()
+		local node = { id = -1, type = "Normal", modList = new("ModList"):ModList() }
+		node.modList:NewMod("PhysicalDamage", "INC", 100, "Tree:-1")
+		local function damage()
+			return calc({ addNodes = { [node] = true } }, false).TotalDPS
+		end
+		local warm = damage()
+		wipeGlobalCache()
+		assert.are.equal(damage(), warm)
+		assert.is_true(warm > base.TotalDPS)
 		assertReportParity()
 	end)
 
