@@ -586,7 +586,7 @@ function wipeEnv(env, accelerate)
 	end
 end
 
--- GemProperty may be queried once per group when it only depends on the slot.
+-- GemProperty may be shared across groups when it only depends on the slot.
 -- SocketProperty can add new player modifiers during this pass.
 local function hasOnlySlotProperties(db)
 	while db do
@@ -1926,7 +1926,7 @@ function calcs.initEnv(build, mode, override, specEnv, queryObserver)
 		-- Slot-only lookups are also safe for ordinary comparisons without a report cache.
 		-- Observed passes still need to record each socket dependency.
 		local slotProperties = mode == "CALCULATOR" and not env.queryObserver
-			and (override.addNodes or override.removeNodes) and hasOnlySlotProperties(env.modDB)
+			and (override.addNodes or override.removeNodes) and hasOnlySlotProperties(env.modDB) and { }
 
 		-- Process supports and put them into the correct buckets
 		env.crossLinkedSupportGroups = {}
@@ -1963,10 +1963,13 @@ function calcs.initEnv(build, mode, override, specEnv, queryObserver)
 			if index == env.mainSocketGroup or (group.enabled and group.slotEnabled) then
 				local isTreeSkill = not group.slot and group.source and group.source:lower():find("tree")
 				local slotName = group.slot and group.slot:gsub(" Swap", "") or (isTreeSkill and "Passive Tree") or nil
-				local groupCfg = {
-					slotName = slotName,
-					propertyModList = env.modDB:Tabulate("LIST", {slotName = slotName}, "GemProperty")
-				}
+				-- Groups can share a slot but still have separate gem counts and sockets.
+				local groupCfg = { slotName = slotName }
+				groupCfg.propertyModList = slotProperties and slotProperties[slotName or false]
+					or env.modDB:Tabulate("LIST", groupCfg, "GemProperty")
+				if slotProperties then
+					slotProperties[slotName or false] = groupCfg.propertyModList
+				end
 				cfgByGroup[group] = groupCfg
 				-- Supports are also looked up by slot for item skills and cross-linked groups.
 				local targetList = { }

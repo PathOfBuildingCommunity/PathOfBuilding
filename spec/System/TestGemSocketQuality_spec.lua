@@ -269,7 +269,8 @@ describe("TestGemSocketQuality", function()
 			})
 		end
 
-		it("looks up slot-wide gem properties once for both active and support gems", function()
+		it("looks up slot-wide gem properties once across active and support groups", function()
+			build.skillsTab:PasteSocketGroup("Slot: Body Armour\nArc 9/0  1\n")
 			player:NewMod("GemProperty", "LIST", { key = "level", value = 1, keyword = "active skill" }, "Test",
 				{ type = "SocketedIn", slotName = "Body Armour" })
 			local tabulate = player.TabulateInternal
@@ -280,9 +281,10 @@ describe("TestGemSocketQuality", function()
 				end
 				return tabulate(self, context, result, modType, cfg, flags, keywordFlags, source, ...)
 			end
-			local skill = prepare().player.mainSkill
-			assert.are.equal(11, skill.activeEffect.level)
-			assert.are.equal(10, skill.effectList[2].level)
+			local skills = prepare().player.activeSkillList
+			assert.are.equal(11, skills[1].activeEffect.level)
+			assert.are.equal(10, skills[1].effectList[2].level)
+			assert.are.equal(10, skills[2].activeEffect.level)
 			assert.are.equal(1, lookups)
 		end)
 
