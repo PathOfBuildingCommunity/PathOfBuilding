@@ -1297,6 +1297,19 @@ function M.SelectionError(configTab, suggestions)
 		if entry.choices and (not entry.choiceConfirmed or not isValidChoice(entry.choices, entry.value)) then
 			return "Choose a valid value for " .. entry.label
 		end
+		local opposite = windows.exclusive[entry.var]
+		if entry.value == true and selected[opposite] and selected[opposite].value == true then
+			return "Choose only one phase of this buff."
+		end
+		for _, parent in ipairs(entry.requires or { }) do
+			local value = configTab.input[parent]
+			if selected[parent] then value = selected[parent].value end
+			if value == nil and configTab.GetDefaultState then value = configTab:GetDefaultState(parent) end
+			local other = selected[windows.exclusive[parent]]
+			if not enabledDependency(value) or other and other.value == true then
+				return "Enable the required setting first: " .. StripEscapes(optionsByName[parent].label)
+			end
+		end
 		for _, peer in ipairs(entry.assumption and entry.assumption.applyTogether or { }) do
 			if not selected[peer] then return "Confirm the linked change before applying: " .. StripEscapes(optionsByName[peer].label) end
 		end
