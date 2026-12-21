@@ -4107,6 +4107,11 @@ function calcs.perform(env, skipEHP, stopAfterPlayerStat)
 		env.build.partyTab:setBuffExports(buffExports)
 	end
 
+	-- A private final report pass needs neither the gem display fields
+	-- nor a cache entry for another skill.
+	if stopAfterPlayerStat == "FullDPS" then
+		return
+	end
 
 	if env.player.mainSkill then
 		local mainSkill = env.player.mainSkill
@@ -4162,7 +4167,5 @@ function calcs.perform(env, skipEHP, stopAfterPlayerStat)
 		end
 	end
 
-	if stopAfterPlayerStat ~= "FullDPS" then
-		cacheData(cacheSkillUUID(env.player.mainSkill, env), env)
-	end
+	cacheData(cacheSkillUUID(env.player.mainSkill, env), env)
 end
