@@ -515,11 +515,15 @@ end
 -- Process active skill; a trigger-source cost probe returns the partial output of a rejected candidate
 function calcs.buildActiveSkill(env, mode, skill, targetUUID, limitedProcessingFlags, minimumCost, sourceCache)
 	-- Only a rejected probe's environment can be reused: published results keep referencing theirs
-	local reusable = sourceCache and sourceCache.rejectedEnv
-	if reusable then
+	local setup = sourceCache and sourceCache.rejectedEnv
+	if setup then
 		sourceCache.rejectedEnv = nil
+		setup.env.reportCache = env.reportCache
+	elseif not sourceCache or env.reportCache then
+		-- Trigger sources use the same passive override. Avoid rebuilding
+		-- the live gem tooltips in their nested setup as well.
+		setup = { skipBaseSnapshot = not sourceCache, reportCache = env.reportCache }
 	end
-	local setup = reusable or (not sourceCache and { skipBaseSnapshot = true })
 	local fullEnv, cachedPlayerDB, cachedEnemyDB, cachedMinionDB = calcs.initEnv(env.build, mode, env.override, setup, env.queryObserver)
 	fullEnv.buildBreakdown = false
 	fullEnv.triggerSourceCost = minimumCost
@@ -539,11 +543,14 @@ function calcs.buildActiveSkill(env, mode, skill, targetUUID, limitedProcessingF
 		local activeSkillUUID = cacheSkillUUID(activeSkill, fullEnv)
 		if activeSkillUUID == targetUUID then
 			fullEnv.player.mainSkill = activeSkill
-			if limitedProcessingFlags and limitedProcessingFlags.costsOnly then
-				calcs.perform(fullEnv, true, "SkillCosts")
+			local costsOnly = limitedProcessingFlags and limitedProcessingFlags.costsOnly
+			local result = calcs.perform(fullEnv, true, costsOnly and "SkillCosts" or nil)
+			-- A published skill or rejected probe can outlive this report.
+			fullEnv.reportCache = nil
+			if costsOnly then
 				return fullEnv.player.output
 			end
-			if calcs.perform(fullEnv, true) == false then
+			if result == false then
 				if sourceCache and not fullEnv.minion and not activeSkill.mirage and not activeSkill.skillFlags.globalTrigger then
 					sourceCache.rejectedEnv = { env = fullEnv, cachedPlayerDB = cachedPlayerDB, cachedEnemyDB = cachedEnemyDB, cachedMinionDB = cachedMinionDB, accelerate = { nodeAlloc = not (env.override.addNodes or env.override.removeNodes), requirementsItems = true, requirementsGems = true, skills = true } }
 				end
