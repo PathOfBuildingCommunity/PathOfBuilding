@@ -387,12 +387,26 @@ local function askSettings(config, resume)
 	main:OpenPopup(460, 122, "Auto-configure settings", controls, nil, nil, "keepSaved")
 end
 
+-- Custom groups and target edits change the estimates themselves. Feed them
+-- to the isolated calculation as well as preserving the player's final values.
+local function scanSetup(config, base, set, activity, settings, reset)
+	if set and not reset then
+		M.CaptureOverrides(config, set)
+		if hasCustomModsOverride(set) then
+			base = setmetatable({ customModsList = set.customModsList }, { __index = base })
+		end
+	else
+		set = nil
+	end
+	return scanner.BuildSetup(config.build, base, activity == "maps", settings, set)
+end
+
 -- Scans the build for the setup and writes it into set (created when nil).
 -- Returns the set and whether its values changed.
 local function regenerate(config, base, set, activity, stamp, reset)
 	local cache = config.autoSetupCache
 	local settings = preferences.ForSetup(config, set)
-	local ok, draft, summary, report, applied = pcall(scanner.BuildSetup, config.build, base, activity == "maps", settings)
+	local ok, draft, summary, report, applied = pcall(scanSetup, config, base, set, activity, settings, reset)
 	if not ok then
 		config.autoSetupError = true
 		ConPrintf("Auto-configure could not set up this build: %s", tostring(draft))
@@ -410,14 +424,13 @@ local function regenerate(config, base, set, activity, stamp, reset)
 		set = config:NewConfigSet(nil, name)
 		set.autoActivity, set.autoBaseId = activity, base.id
 	end
-	local baseline = { input = copyTable(draft.input) }
-	local overrides = reset and { } or M.CaptureOverrides(config, set)
+	local overrides = not reset and set.autoOverrides or { }
+	local baseline = { input = copyTable(draft.input), overrides = { } }
+	for var, value in pairs(overrides) do
+		if draft.input[var] == set.input[var] then baseline.overrides[var] = value end
+	end
 	if reset then set.autoOverrides = nil end
 	applyOverrides(draft.input, overrides)
-	-- Custom modifiers edited in the generated set are kept
-	if not reset and not created and hasCustomModsOverride(set) then
-		draft.customModsList = set.customModsList
-	end
 	set.autoBaseModsHash = customModsHash(base)
 	local changed = created or not scanner.SameSetupValues(set, draft)
 		or set.autoSettings ~= nil and preferences.Key(set.autoSettings, true) ~= preferences.Key(settings, true)
@@ -688,16 +701,13 @@ local function inspectSaved(config, set)
 	local state = config.autoSetupCache[set]
 	if state and state.summary then return state end
 	local base = baseFor(config, set)
-	local ok, draft, summary = pcall(scanner.BuildSetup, config.build, base, set.autoActivity == "maps", preferences.ForSetup(config, set))
+	local ok, draft, summary = pcall(scanSetup, config, base, set, set.autoActivity, preferences.ForSetup(config, set))
 	if not ok then
 		ConPrintf("Auto-configure could not check this setup: %s", tostring(draft))
 		return state
 	end
 	state = state or { baseline = savedBaseline(set) }
-	applyOverrides(draft.input, M.CaptureOverrides(config, set))
-	if hasCustomModsOverride(set) then
-		draft.customModsList = set.customModsList
-	end
+	applyOverrides(draft.input, set.autoOverrides or { })
 	state.summary, state.outdated = summary, not scanner.SameSetupValues(set, draft)
 	config.autoSetupCache[set] = state
 	return state

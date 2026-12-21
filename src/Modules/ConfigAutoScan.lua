@@ -1601,7 +1601,7 @@ local function startingSetup(base, settings)
 	end
 	return draft
 end
-local function approveSetup(entries, base, plan, baseline)
+local function approveSetup(entries, base, edits, plan, baseline)
 	for _, entry in ipairs(entries) do
 		local var = entry.var
 		if not entry.unresolved and not entry.numeric then
@@ -1626,7 +1626,9 @@ local function approveSetup(entries, base, plan, baseline)
 				entry.selected = true
 			end
 		end
-		if plan and structural[var] then
+		if structural[var] and edits[var] ~= nil then
+			entry.selected = false
+		elseif plan and structural[var] then
 			local projected = plan[var]
 			if projected == nil then projected = baseline[var] end
 			if (entry.useDefault and DEFAULT or entry.value) ~= projected then entry.selected = false end
@@ -1663,7 +1665,7 @@ end
 
 -- Returns the draft config set, a summary for the setup popup, the report and
 -- the applied entries. The draft is not installed; the caller decides.
-function M.BuildSetup(build, base, mapping, settings)
+function M.BuildSetup(build, base, mapping, settings, editedSet)
 	settings = settings and preferences.Normalize(settings) or preferences.Get(main)
 	local draft = startingSetup(base, settings)
 	-- A manual mapping set often has "No" selected. Preserve a specific boss
@@ -1674,6 +1676,11 @@ function M.BuildSetup(build, base, mapping, settings)
 	elseif draft.input.enemyIsBoss == "None" or not isValidChoice(boss.list, draft.input.enemyIsBoss) then
 		draft.input.enemyIsBoss = boss.list[boss.defaultIndex].val
 	end
+	local edits = editedSet and editedSet.autoOverrides or { }
+	for var in pairs(edits) do
+		-- Never let a combat checkbox become evidence for itself.
+		if not support.IsInScope(var) or structural[var] then draft.input[var] = editedSet.input[var] end
+	end
 	local config = setmetatable({ input = draft.input, placeholder = draft.placeholder, activeConfigSetId = draft.id,
 		configSets = { [draft.id] = draft } }, { __index = build.configTab })
 	local isolated = setmetatable({ configTab = config }, { __index = build })
@@ -1681,7 +1688,7 @@ function M.BuildSetup(build, base, mapping, settings)
 	config.varControls = silentControls(build.configTab, draft.placeholder)
 	local seconds = policy.recentWindow
 	local entries, report = M.Detect(isolated, mapping, seconds, nil, settings)
-	approveSetup(entries, base)
+	approveSetup(entries, base, edits)
 	local plan = { }
 	for _, entry in ipairs(entries) do
 		if structural[entry.var] and entry.selected then
@@ -1691,7 +1698,7 @@ function M.BuildSetup(build, base, mapping, settings)
 	end
 	if next(plan) then
 		entries, report = M.Detect(isolated, mapping, seconds, plan, settings)
-		approveSetup(entries, base, plan, draft.input)
+		approveSetup(entries, base, edits, plan, draft.input)
 	end
 	local applied = { }
 	applySelected(config, entries, applied)
