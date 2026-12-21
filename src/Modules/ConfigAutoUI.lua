@@ -680,7 +680,7 @@ function M.AddControls(config, anchor)
 		return controls.setupDetails:GetProperty("x") + 78 + (active() and 108 or 0)
 	end
 	local function fits(text)
-		return summaryX() + DrawStringWidth(14, "VAR", text) <= config.width - 24
+		return config.width == 0 or summaryX() + DrawStringWidth(14, "VAR", text) <= config.width - 24
 	end
 	controls.setupSummary = new("LabelControl"):LabelControl({ "LEFT", controls.setupDetails, "RIGHT" }, { 8, 0, 0, 14 }, function()
 		if config.autoSetupError then return colorCodes.WARNING .. (fits("Setup failed. Try again.") and "Setup failed. Try again." or "Setup failed") end
@@ -745,20 +745,44 @@ function M.OpenDetails(config)
 	local state = set and inspectSaved(config, set)
 	local rows = state and state.summary and copyTable(state.summary) or { }
 	local overrides = set and M.CaptureOverrides(config, set) or { }
+	local listed = { }
+	for _, row in ipairs(rows) do listed[row.var] = true end
+	for var in pairs(overrides) do
+		local option = optionsByName[var]
+		if option and not listed[var] then
+			t_insert(rows, { var = var, label = StripEscapes(option.label):gsub("[?:]$", "") })
+		end
+	end
 	for _, row in ipairs(rows) do
 		local value = scanner.SetupValueLabel(row.var, set.input, set.placeholder)
-		if value ~= row.value and overrides[row.var] == nil and state.outdated then
+		if overrides[row.var] ~= nil then
+			row.value, row.status = value, "Edited"
+			row.reason = "You changed this setting. Update setup keeps your edit."
+		elseif value ~= row.value and state and state.outdated then
 			row.reason = "Saved as " .. value .. ". A fresh scan suggests " .. row.value .. ".\n" .. row.reason
 			row.value, row.status = value, "Outdated"
-		elseif value ~= row.value then
-			row.value, row.status = value, "Edited"
-			row.reason = "You changed this after the setup."
+		elseif row.status == "Left out" and not set.input[row.var] then
+			local calculated = scanner.CalculatedEffect(config.build, row.var)
+			if calculated then
+				row.value, row.status = "Active", "Calculated"
+				row.reason = calculated
+			end
 		end
 		-- A fresh scan may disagree with the saved setup or a player override.
-		if optionsByName[row.var].type == "check" and base.input[row.var] == true and not set.input[row.var] then
+		if row.status ~= "Calculated" and optionsByName[row.var].type == "check" and base.input[row.var] == true and not set.input[row.var] then
 			row.reason = row.reason .. "\nIt remains enabled in the manual set but is disabled in the generated set."
 		end
 	end
+	if set and hasCustomModsOverride(set) then
+		t_insert(rows, { var = "customModsList", label = "Custom modifiers", status = "Edited", value = "Local",
+			reason = "Update setup keeps the modifier groups you edited in this setup." })
+	end
+	local order = { Outdated = 1, Edited = 2, Activity = 3, Estimated = 4, Calculated = 5, ["Left out"] = 7 }
+	table.sort(rows, function(a, b)
+		local first, second = order[a.status] or 6, order[b.status] or 6
+		if first ~= second then return first < second end
+		return a.label < b.label
+	end)
 	local footerY = #rows > 0 and 260 or 44
 	controls.intro = new("LabelControl"):LabelControl(anchor, { 12, 14, 0, 16 }, not set and "Choose an activity and click Set up my build to create a separate setup."
 		or not (state and state.summary) and colorCodes.WARNING .. "Scan failed. Your saved setup is unchanged. Try Update setup."
@@ -771,7 +795,12 @@ function M.OpenDetails(config)
 	controls.list.showRowSeparators = true
 	function controls.list:GetRowValue(column, _, row)
 		if column == 1 then return row.label end
-		if column == 2 then return row.value end
+		if column == 2 then
+			if row.var == "enemyIsBoss" then
+				return ({ None = "Regular", Pinnacle = "Pinnacle", Uber = "Uber Pinnacle" })[set.input.enemyIsBoss] or row.value
+			end
+			return row.value
+		end
 		return row.status == "Estimated" and colorCodes.WARNING .. row.status or row.status == "Left out" and "^8" .. row.status
 			or row.status == "Outdated" and colorCodes.NEGATIVE .. row.status or colorCodes.SHAPER .. row.status
 	end
@@ -1046,6 +1075,7 @@ function M.OpenPopup(configTab)
 			or value.selected and "^2[x] " or "^7[ ] "
 		if page == "ready" and value.assumption then status = status .. colorCodes.SHAPER .. "[Assumed] " end
 		local label = page == "ready" and option and StripEscapes(option.label):gsub(":$", "") or value.label
+		if value.choices and not value.choiceConfirmed then label = label:gsub("^Choose ", "") end
 		return status .. "^7" .. label
 	end
 	controls.list.AddValueTooltip = addReasonTooltip

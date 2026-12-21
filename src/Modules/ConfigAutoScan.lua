@@ -1715,11 +1715,20 @@ function M.BuildSetup(build, base, mapping, settings, editedSet)
 	local applied = { }
 	applySelected(config, entries, applied)
 	config:BuildModList()
-	local summary = { }
+	local summary = { {
+		var = "enemyIsBoss", label = "Enemy", status = "Activity",
+		value = M.SetupValueLabel("enemyIsBoss", draft.input, draft.placeholder),
+		reason = mapping and "Mapping uses regular enemies and allows effects from kills."
+			or "Boss fights assume no kills. PoB uses your manual boss tier or its default Pinnacle boss.",
+	} }
 	for _, entry in ipairs(report) do
 		local var = entry.var
 		local kept = profiles.KeepsSetting(var, settings) and (base.input[var] ~= nil or base.placeholder[var] ~= nil)
-		if kept or applied[var] or entry.review or base.input[var] ~= draft.input[var] and base.input[var] ~= nil then
+		local changed = base.input[var] ~= draft.input[var] and base.input[var] ~= nil
+		-- Optional rotation choices and observed counts stay in Advanced scan.
+		-- Include a skipped setting when it changed, or has a concrete source.
+		local skipped = entry.review and not (entry.choices or entry.numeric or shrines.controlled[var] or entry.requires)
+		if kept or applied[var] or skipped or changed or entry.derived and derivedConditions[var] then
 			local option = optionsByName[var]
 			local estimated = not savedQuest[var] and (entry.assumption or entry.review)
 			local status = kept and "Kept" or not applied[var] and "Left out" or estimated and "Estimated" or "From build"
@@ -1730,15 +1739,39 @@ function M.BuildSetup(build, base, mapping, settings, editedSet)
 			end
 			local evidence = not kept and markerEvidence(entry)
 			if evidence and evidence ~= "" then explanation = evidence .. "\n" .. explanation end
+			if applied[var] and not settings.showDetails and not entry.policyWarning then
+				if var == "multiplierRage" then
+					explanation = entry.reason
+				elseif entry.assumption and (entry.assumption.rule == "event-rate" or entry.assumption.rule == "incoming-chance") then
+					explanation = (evidence or entry.reason:match("^[^\n]*")) .. plainText.MeasuredReason(entry)
+				end
+			end
+			if applied[var] and choices.bypassSkills[var] and entry.value == false then
+				explanation = "Using the natural cooldown. Enable bypass only if you can keep spending charges.\n" .. entry.reason
+			end
 			t_insert(summary, { var = var, label = StripEscapes(option.label):gsub("[?:]$", ""),
 				value = M.SetupValueLabel(var, draft.input, draft.placeholder), status = status, reason = explanation })
 		end
 	end
-	table.sort(summary, function(a, b)
-		if (a.status == "Left out") ~= (b.status == "Left out") then return b.status == "Left out" end
-		return a.label < b.label
-	end)
 	return draft, summary, report, applied
+end
+
+-- Details opens after the native calculation. A conditional modifier such as
+-- Onslaught on kill can be active even though the scan left its box off.
+function M.CalculatedEffect(build, var)
+	local condition = derivedConditions[var]
+	local env = build.calcsTab.mainEnv
+	if condition and env and env.player.modDB:GetCondition(condition) then
+		local text = "PoB includes this effect with the checkbox off." .. conditionReason(env.player, condition, build)
+		for _, source in ipairs(env.player.modDB:Tabulate("FLAG", nil, "Condition:" .. condition)) do
+			for _, tag in ipairs(source.mod) do
+				if tag.type == "Condition" and tag.var == "KilledRecently" and not tag.neg then
+					return text .. "\nKilled Recently activates this in PoB. Actual uptime can vary."
+				end
+			end
+		end
+		return text
+	end
 end
 
 -- ============================================================================
