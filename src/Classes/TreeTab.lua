@@ -252,7 +252,14 @@ function TreeTabClass:TreeTab(build)
 	-- Show/Hide Power Report Button
 	self.controls.powerReport = new("ButtonControl"):ButtonControl({ "LEFT", self.controls.treeHeatMapStatSelect, "RIGHT" }, { 8, 0, 150, 20 },
 		function() return self.controls.powerReportList.shown and "Hide Power Report" or "Show Power Report" end, function()
-		self.controls.powerReportList.shown = not self.controls.powerReportList.shown
+		local list = self.controls.powerReportList
+		list.shown = not list.shown
+		local tab = self.build.calcsTab
+		if list.shown and tab.powerHeatMapOnly then
+			-- This also replaces an unfinished heatmap. Keep any scores
+			-- already cached for the current build revision.
+			self:SetPowerCalc(tab.powerStat)
+		end
 	end)
 
 	-- Power Report List
@@ -298,9 +305,13 @@ function TreeTabClass:TreeTab(build)
 	self.build.powerBuilderCallback = function()
 		local tab = self.build.calcsTab
 		local powerStat = tab.powerStat or data.powerStatList[1]
-		local report, formatPower = self:BuildPowerReportList(powerStat)
-		self.controls.powerReportList:SetReport(powerStat, report, formatPower, tab.powerPathScoresReady)
-		self.powerReportRevision = self.build.outputRevision
+		if tab.powerHeatMapOnly then
+			self.powerReportRevision = nil
+		else
+			local report, formatPower = self:BuildPowerReportList(powerStat)
+			self.controls.powerReportList:SetReport(powerStat, report, formatPower, tab.powerPathScoresReady)
+			self.powerReportRevision = self.build.outputRevision
+		end
 
 		if self.powerBuilderToastId then
 			ToastNotification:ClearDismissed(self.powerBuilderToastId)
