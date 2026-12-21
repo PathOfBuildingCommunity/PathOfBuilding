@@ -231,9 +231,20 @@ function SkillsTabClass:SkillsTab(build)
 		self:UpdateSocketGroups()
 		self:AddUndoState()
 		self.build.buildFlag = true
-	end, "Skills in this group are used by your mercenary, with mercenary gems.\nThe mercenary is summoned by the Order: To me! skill.")
+	end)
 	self.controls.groupMercenary.shown = function()
 		return self.displayGroup.source == nil
+	end
+	-- Still allow unchecking groups that are already mercenary groups
+	self.controls.groupMercenary.enabled = function()
+		return self.displayGroup.mercenary or self.build.calcsTab.mainEnv.modDB:Flag(nil, "HasMercenary")
+	end
+	self.controls.groupMercenary.tooltipText = function()
+		local text = "Skills in this group are used by your mercenary."
+		if not self.build.calcsTab.mainEnv.modDB:Flag(nil, "HasMercenary") then
+			text = text .. "\n" .. colorCodes.WARNING .. "Requires the Luminary node \"Noble Blood\"."
+		end
+		return text
 	end
 
 	local function getSelectedItem()

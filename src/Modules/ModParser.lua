@@ -2979,7 +2979,7 @@ local specialModList = {
 	["gain accuracy rating equal to your strength"] = { mod("Accuracy", "BASE", 1, { type = "PerStat", stat = "Str" }) },
 	["gain accuracy rating equal to twice your strength"] = { mod("Accuracy", "BASE", 2, { type = "PerStat", stat = "Str" }) },
 	-- Luminary
-	["you can hire a mercenary permanently"] = { mod("ExtraSkill", "LIST", { skillId = "CallMercenary", level = 1 }) },
+	["you can hire a mercenary permanently"] = { mod("ExtraSkill", "LIST", { skillId = "CallMercenary", level = 1 }), flag("HasMercenary") },
 	["your mercenary can equip unique amulets"] = { mod("MercenaryUniqueSlot", "LIST", "Amulet") },
 	["your mercenary can equip unique belts"] = { mod("MercenaryUniqueSlot", "LIST", "Belt") },
 	["your mercenary can equip unique boots"] = { mod("MercenaryUniqueSlot", "LIST", "Boots") },
