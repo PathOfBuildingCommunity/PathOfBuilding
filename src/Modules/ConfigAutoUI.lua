@@ -999,10 +999,21 @@ function M.OpenPopup(configTab)
 				sampleInputs.overkillHitDamage, sampleInputs.overkillLifeBeforeHit = true, true
 			end
 		end
+		local chargeRows = { }
 		for _, suggestion in ipairs(suggestions) do
-			if suggestion.review then
+			local count = suggestion.assumption and suggestion.assumption.chargeCount
+			if count and suggestion.var == "use" .. count.kind .. "Charges" then
+				chargeRows["override" .. count.kind .. "Charges"] = suggestion
+			end
+		end
+		for _, suggestion in ipairs(suggestions) do
+			-- The charge question already names the amount and selects both
+			-- settings. Keep the two underlying entries for Apply and Full scan.
+			local parent = chargeRows[suggestion.var]
+			if suggestion.review and not (parent and parent.review)
+				and (suggestion.choices or suggestion.numeric or changesSetting(suggestion) or suggestion.assumption and suggestion.assumption.chargeCount) then
 				t_insert(pages.review, suggestion)
-			elseif changesSetting(suggestion) then
+			elseif not suggestion.review and changesSetting(suggestion) then
 				t_insert(pages.ready, suggestion)
 			end
 		end
@@ -1043,7 +1054,7 @@ function M.OpenPopup(configTab)
 	controls.sensitivity.tooltipText = "Your own thresholds and combat pace."
 	controls.scenarioLabel = new("LabelControl"):LabelControl(anchor, { 12, 16, 0, 16 }, "^7Combat:")
 	controls.scenario = new("DropDownControl"):DropDownControl(anchor, { 90, 14, 250, 20 }, { "Boss fight (no kills)", "Mapping (regular kills)" }, refresh)
-	if configTab.configSets[configTab.activeConfigSetId].autoActivity == "maps" then controls.scenario.selIndex = 2 end
+	if configTab.controls.setupActivity:GetSelValueByKey("val") == "maps" then controls.scenario.selIndex = 2 end
 	controls.scenario.tooltipText = "Which on-kill effects to detect."
 	controls.durationLabel = new("LabelControl"):LabelControl(anchor, { 358, 16, 0, 16 }, "^7Fight time:")
 	controls.duration = new("EditControl"):EditControl(anchor, { 442, 14, 72, 20 }, "4", nil, "%D", 3)

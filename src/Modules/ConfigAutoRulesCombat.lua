@@ -527,7 +527,8 @@ function Mechanics.Detect(context)
 			end
 			assumption.applyTogether = { "override" .. charge .. "Charges" }
 			assumption.chargeCount = { kind = charge, value = amount }
-			emit("use" .. charge .. "Charges", reason, review, "Use an estimated " .. amount .. " " .. charge .. " Charges", nil, nil, assumption)
+			local label = string.format("Use %g %s Charge%s", amount, charge, amount == 1 and "" or "s")
+			emit("use" .. charge .. "Charges", reason, review, label, nil, nil, assumption)
 			emit("override" .. charge .. "Charges", reason, review, charge .. " Charges: " .. amount, amount, { "use" .. charge .. "Charges" }, assumption)
 		elseif cap > 0 and retainedCap == 0 and rate > 0 then
 			emit("use" .. charge .. "Charges",
