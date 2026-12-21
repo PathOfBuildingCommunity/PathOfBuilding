@@ -920,12 +920,19 @@ local function addReasonTooltip(self, tooltip, index, value)
 	local text = value.var and plainText.Reason(value, value.assessment or support.GetAssessment(value.var), option, value.settings or preferences.Get(main))
 		or value.reason
 	if value.assumption then tooltip:AddLine(14, colorCodes.SHAPER .. "Estimated for your chosen fight.") end
-	for line in (text .. "\n"):gmatch("(.-)\n") do
-		if line == "" then tooltip:AddSeparator(5) else for _, wrapped in ipairs(main:WrapString(line, 14, 660)) do tooltip:AddLine(14, "^7" .. wrapped) end end
-	end
+	M.AddWrappedTooltip(tooltip, text, 14, math.max(320, m_min(660, (main.screenW or 720) - 60)))
+end
+
+-- The dialog is centred in the whole window. Leave room for its title and
+-- remove whole list rows on short screens so the footer stays reachable.
+local function scanPopupSize(height)
+	local width = math.max(600, m_min(760, (main.screenW or 776) - 16))
+	local trim = math.max(0, math.ceil((height + 24 - (main.screenH or 600)) / 22))
+	return width, math.max(400, height - 22 * trim)
 end
 
 function M.OpenReport(report)
+	local width, height = scanPopupSize(560)
 	local controls = { }
 	local anchor = { "TOPLEFT", nil, "TOPLEFT" }
 	local counts = { }
@@ -950,7 +957,7 @@ function M.OpenReport(report)
 		"^7Settings, sources and assumptions.")
 	controls.sectionLabel = new("LabelControl"):LabelControl(anchor, { 12, 46, 0, 16 }, "^7Section:")
 	controls.section = new("DropDownControl"):DropDownControl(anchor, { 90, 44, 420, 20 }, sections, filter)
-	controls.list = new("ListControl"):ListControl(anchor, { 12, 80, 736, 398 }, 22, "VERTICAL", false, { })
+	controls.list = new("ListControl"):ListControl(anchor, { 12, 80, width - 24, height - 160 }, 22, "VERTICAL", false, { })
 	controls.list.showRowSeparators = true
 	controls.list.GetRowValue = function(self, column, index, value)
 		local status = value.numeric and not value.choiceConfirmed and colorCodes.WARNING .. "[Needs value] "
@@ -962,11 +969,11 @@ function M.OpenReport(report)
 		return status .. "^7" .. section .. value.label
 	end
 	controls.list.AddValueTooltip = addReasonTooltip
-	controls.help = new("LabelControl"):LabelControl(anchor, { 12, 490, 0, 14 },
+	controls.help = new("LabelControl"):LabelControl(anchor, { 12, height - 70, 0, 14 },
 		"^7Hover a row for the reason.")
-	controls.close = new("ButtonControl"):ButtonControl(anchor, { 648, 520, 100, 22 }, "Back", function() main:ClosePopup() end)
+	controls.close = new("ButtonControl"):ButtonControl(anchor, { width - 112, height - 40, 100, 22 }, "Back", function() main:ClosePopup() end)
 	filter()
-	main:OpenPopup(760, 560, "Full configuration scan", controls, nil, nil, "close")
+	main:OpenPopup(width, height, "Full configuration scan", controls, nil, nil, "close")
 end
 
 function M.OpenPopup(configTab)
@@ -985,7 +992,10 @@ function M.OpenPopup(configTab)
 	local suggestions
 	local report
 	local pages, page = { ready = { }, review = { } }, "ready"
-	local columns = { ready = { { width = 500 }, { width = 216 } }, review = { { } } }
+	local width, height = scanPopupSize(446)
+	local narrow = width < 700
+	local timeX = width - (narrow and 306 or 402)
+	local columns = { ready = { { width = width - 260 }, { width = 216 } }, review = { { } } }
 	local samples, sampleInputs = { }, { }
 	local function scanSettings()
 		local settings = preferences.Get(owner)
@@ -1078,24 +1088,25 @@ function M.OpenPopup(configTab)
 		populate(firstScan)
 		firstScan = false
 	end
-	controls.showMarkers = new("CheckBoxControl"):CheckBoxControl(anchor, { 432, 45, 16 }, "Show scan indicators", function(state)
+	controls.showMarkers = new("CheckBoxControl"):CheckBoxControl(anchor, { width - 328, 45, 16 }, "Show scan indicators", function(state)
 		main.showAutoConfigureMarkers = state
 		main:SaveSettings()
 	end, "Show markers; saved for all builds.", main.showAutoConfigureMarkers ~= false)
 	controls.showMarkers.labelRight = true
-	controls.sensitivity = new("ButtonControl"):ButtonControl(anchor, { 608, 42, 140, 22 }, "Sensitivity...", function()
+	controls.sensitivity = new("ButtonControl"):ButtonControl(anchor, { width - 152, 42, 140, 22 }, "Sensitivity...", function()
 		M.OpenSensitivity(owner, refresh)
 	end)
 	controls.sensitivity.tooltipText = "Your own thresholds and combat pace."
 	controls.scenarioLabel = new("LabelControl"):LabelControl(anchor, { 12, 16, 0, 16 }, "^7Combat:")
-	controls.scenario = new("DropDownControl"):DropDownControl(anchor, { 90, 14, 250, 20 }, { "Boss fight (no kills)", "Mapping (regular kills)" }, refresh)
+	controls.scenario = new("DropDownControl"):DropDownControl(anchor, { 90, 14, timeX - 108, 20 }, { "Boss fight (no kills)", "Mapping (regular kills)" }, refresh)
 	if configTab.controls.setupActivity:GetSelValueByKey("val") == "maps" then controls.scenario.selIndex = 2 end
 	controls.scenario.tooltipText = "Which on-kill effects to detect."
-	controls.durationLabel = new("LabelControl"):LabelControl(anchor, { 358, 16, 0, 16 }, "^7Fight time:")
-	controls.duration = new("EditControl"):EditControl(anchor, { 442, 14, 72, 20 }, "4", nil, "%D", 3)
+	controls.durationLabel = new("LabelControl"):LabelControl(anchor, { timeX, 16, 0, 16 }, narrow and "^7Time (s):" or "^7Fight time:")
+	controls.duration = new("EditControl"):EditControl(anchor, { timeX + 84, 14, 72, 20 }, "4", nil, "%D", 3)
 	controls.duration.tooltipText = "Fight time for stacks (1-300 s)."
-	controls.durationUnits = new("LabelControl"):LabelControl(anchor, { 522, 16, 0, 16 }, "^7seconds")
-	controls.scan = new("ButtonControl"):ButtonControl(anchor, { 648, 14, 100, 20 }, "Scan again", refresh)
+	controls.durationUnits = new("LabelControl"):LabelControl(anchor, { timeX + 164, 16, 0, 16 }, "^7seconds")
+	controls.durationUnits.shown = not narrow
+	controls.scan = new("ButtonControl"):ButtonControl(anchor, { width - 112, 14, 100, 20 }, "Scan again", refresh)
 	controls.scan.enabled = function() local value = tonumber(controls.duration.buf) return value and value >= 1 and value <= 300 end
 	controls.ready = new("ButtonControl"):ButtonControl(anchor, { 12, 42, 120, 22 }, function() return "Ready (" .. #pages.ready .. ")" end, function()
 		showPage("ready")
@@ -1107,7 +1118,7 @@ function M.OpenPopup(configTab)
 	end)
 	controls.review.locked = function() return page == "review" end
 	controls.review.tooltipText = "Answers and values the scan needs."
-	controls.list = new("ListControl"):ListControl(anchor, { 12, 72, 736, 292 }, 22, "VERTICAL", false, { })
+	controls.list = new("ListControl"):ListControl(anchor, { 12, 72, width - 24, height - 156 }, 22, "VERTICAL", false, { })
 	controls.list.showRowSeparators = true
 	controls.list.GetRowValue = function(self, column, index, value)
 		local option = optionsByName[value.var]
@@ -1143,18 +1154,22 @@ function M.OpenPopup(configTab)
 	end)
 	controls.empty.shown = function() return #controls.list.list == 0 end
 	controls.list.shown = function() return #controls.list.list > 0 end
-	controls.help = new("LabelControl"):LabelControl(anchor, { 12, 376, 0, 14 }, function()
+	controls.help = new("LabelControl"):LabelControl(anchor, { 12, height - 70, 0, 14 }, function()
 		if scanFailed then return colorCodes.WARNING .. "Previous results. Scan again before applying." end
 		if manualDirty then return colorCodes.WARNING .. "Settings changed. Scan again." end
 		local state = scanner.ScanState(suggestions)
-		if state and state.previewError then return "^1Preview failed: " .. state.previewError:match("^[^\n]*") .. " Click Scan again." end
+		if state and state.previewError then return colorCodes.WARNING .. "Preview failed. Scan again before applying." end
 		if not scanner.ScanIsCurrent(state) then return colorCodes.WARNING .. "Your build changed. Scan again." end
 		local problem = scanner.SelectionError(configTab, suggestions)
 		return problem and (colorCodes.WARNING .. problem)
 			or controls.duration.buf ~= controls.duration.scanned and colorCodes.WARNING .. "Fight time changed. Scan again."
 			or "^7Click to select, hover for details."
 	end)
-	controls.save = new("ButtonControl"):ButtonControl(anchor, { 468, 408, 168, 22 }, function()
+	local footerY = height - 38
+	local closeWidth, saveWidth = narrow and 78 or 100, narrow and 136 or 168
+	local saveX = width - 20 - closeWidth - saveWidth
+	local buttonWidth = math.floor((saveX - 60) / 3)
+	controls.save = new("ButtonControl"):ButtonControl(anchor, { saveX, footerY, saveWidth, 22 }, function()
 		return "Apply " .. pendingCount() .. " settings"
 	end, function()
 		scanner.Apply(configTab, suggestions)
@@ -1165,11 +1180,11 @@ function M.OpenPopup(configTab)
 		return not scanFailed and not manualDirty and pendingCount() > 0 and controls.duration.buf == controls.duration.scanned
 		and not state.previewError and scanner.ScanIsCurrent(state)
 		and preferences.Key(state.settings) == preferences.Key(scanSettings()) and not scanner.SelectionError(configTab, suggestions) end
-	controls.details = new("ButtonControl"):ButtonControl(anchor, { 12, 408, 136, 22 }, "Full scan...", function() M.OpenReport(report) end)
-	controls.other = new("ButtonControl"):ButtonControl(anchor, { 156, 408, 160, 22 }, "Other settings...", function()
+	controls.details = new("ButtonControl"):ButtonControl(anchor, { 12, footerY, buttonWidth, 22 }, "Full scan...", function() M.OpenReport(report) end)
+	controls.other = new("ButtonControl"):ButtonControl(anchor, { 20 + buttonWidth, footerY, buttonWidth + 24, 22 }, "Other settings...", function()
 		M.OpenGuided(configTab, support.GetInventory(), scanner.Apply, function() manualDirty = true end)
 	end)
-	controls.samples = new("ButtonControl"):ButtonControl(anchor, { 324, 408, 136, 22 }, "Hit samples...", function()
+	controls.samples = new("ButtonControl"):ButtonControl(anchor, { 52 + 2 * buttonWidth, footerY, buttonWidth, 22 }, "Hit samples...", function()
 		M.OpenHitSamples(samples, sampleInputs, function(values)
 			samples, page = values, "review"
 			refresh()
@@ -1177,10 +1192,10 @@ function M.OpenPopup(configTab)
 	end)
 	controls.samples.shown = function() return next(sampleInputs) ~= nil end
 	controls.samples.tooltipText = "Known numbers for Stun or overkill."
-	controls.close = new("ButtonControl"):ButtonControl(anchor, { 648, 408, 100, 22 }, "Cancel", function() main:ClosePopup() end)
+	controls.close = new("ButtonControl"):ButtonControl(anchor, { width - 12 - closeWidth, footerY, closeWidth, 22 }, "Cancel", function() main:ClosePopup() end)
 	refresh()
 	if scanFailed then return end
-	main:OpenPopup(760, 446, "Auto-configure", controls, nil, nil, "close")
+	main:OpenPopup(width, height, "Auto-configure", controls, nil, nil, "close")
 end
 
 -- ============================================================================
@@ -1405,6 +1420,7 @@ function M.EditGuided(entries, entry, configTab, onConfirmed)
 	main:OpenPopup(500, y + 108, entry.baseLabel, controls, nil, nil, "close")
 end
 function M.OpenGuided(configTab, inventory, apply, onApplied)
+	local width, height = scanPopupSize(532)
 	local entries, retired = guided.Entries(configTab, inventory)
 	local controls, anchor = { }, { "TOPLEFT", nil, "TOPLEFT" }
 	local function filter()
@@ -1416,7 +1432,7 @@ function M.OpenGuided(configTab, inventory, apply, onApplied)
 		"^7These answers start unchecked.")
 	controls.showAll = new("CheckBoxControl"):CheckBoxControl(anchor, { 12, 48, 16 }, "Also show settings not used by this build", filter, nil, false)
 	controls.showAll.labelRight = true
-	controls.list = new("ListControl"):ListControl(anchor, { 12, 80, 736, 330 }, 22, "VERTICAL", false, { })
+	controls.list = new("ListControl"):ListControl(anchor, { 12, 80, width - 24, height - 198 }, 22, "VERTICAL", false, { })
 	controls.list.showRowSeparators = true
 	controls.list.GetRowValue = function(_, _, _, entry)
 		return (not entry.available and "^8[Not used] " or entry.selected and "^2[Chosen] " or colorCodes.WARNING .. "[Choose] ") .. "^7" .. entry.section .. ": "
@@ -1433,8 +1449,8 @@ function M.OpenGuided(configTab, inventory, apply, onApplied)
 		for _, line in ipairs(main:WrapString(entry.reason, 14, 600)) do tooltip:AddLine(14, "^7" .. line) end
 		if not entry.available then tooltip:AddLine(14, "^8Not used by this build; left alone.") end
 	end
-	controls.help = new("LabelControl"):LabelControl(anchor, { 12, 430, 0, 14 }, "^7No maximums are filled in for you.")
-	controls.legacy = new("LabelControl"):LabelControl(anchor, { 12, 452, 0, 14 }, "^7" .. retired
+	controls.help = new("LabelControl"):LabelControl(anchor, { 12, height - 102, 0, 14 }, "^7No maximums are filled in for you.")
+	controls.legacy = new("LabelControl"):LabelControl(anchor, { 12, height - 80, 0, 14 }, "^7" .. retired
 		.. " old settings are left alone.")
 	local function pending()
 		local count = 0
@@ -1445,13 +1461,13 @@ function M.OpenGuided(configTab, inventory, apply, onApplied)
 		end
 		return count
 	end
-	controls.save = new("ButtonControl"):ButtonControl(anchor, { 468, 492, 168, 22 }, function() return "Apply " .. pending() .. " settings" end, function()
+	controls.save = new("ButtonControl"):ButtonControl(anchor, { width - 292, height - 40, 168, 22 }, function() return "Apply " .. pending() .. " settings" end, function()
 		if apply(configTab, entries) then main:ClosePopup(); if onApplied then onApplied() end end
 	end)
 	controls.save.enabled = function() return pending() > 0 end
-	controls.close = new("ButtonControl"):ButtonControl(anchor, { 648, 492, 100, 22 }, "Cancel", function() main:ClosePopup() end)
+	controls.close = new("ButtonControl"):ButtonControl(anchor, { width - 112, height - 40, 100, 22 }, "Cancel", function() main:ClosePopup() end)
 	filter()
-	main:OpenPopup(760, 532, "Other settings: your choices", controls, nil, nil, "close")
+	main:OpenPopup(width, height, "Other settings: your choices", controls, nil, nil, "close")
 	return entries
 end
 
