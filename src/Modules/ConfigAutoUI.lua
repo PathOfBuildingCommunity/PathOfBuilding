@@ -733,6 +733,11 @@ end
 -- Details popup
 -- ============================================================================
 
+-- A focused ListControl consumes key events before the dialog sees Escape.
+local function closeListOnEscape(_, key)
+	if key == "ESCAPE" then main:ClosePopup() end
+end
+
 -- A saved setup has no summary. Edits to the enemy or custom modifiers can
 -- also invalidate a previous explanation without changing the build's gear.
 local function inspectSetup(config, set)
@@ -835,6 +840,7 @@ function M.OpenDetails(config)
 	controls.list.colList = { { width = 342, label = "Setting" }, { width = 120, label = "Value" }, { width = 94, label = "Basis" } }
 	controls.list.colLabels = true
 	controls.list.showRowSeparators = true
+	controls.list.OnAnyKeyDown = closeListOnEscape
 	function controls.list:GetRowValue(column, _, row)
 		if column == 1 then return row.label end
 		if column == 2 then
@@ -959,6 +965,7 @@ function M.OpenReport(report)
 	controls.section = new("DropDownControl"):DropDownControl(anchor, { 90, 44, 420, 20 }, sections, filter)
 	controls.list = new("ListControl"):ListControl(anchor, { 12, 80, width - 24, height - 160 }, 22, "VERTICAL", false, { })
 	controls.list.showRowSeparators = true
+	controls.list.OnAnyKeyDown = closeListOnEscape
 	controls.list.GetRowValue = function(self, column, index, value)
 		local status = value.numeric and not value.choiceConfirmed and colorCodes.WARNING .. "[Needs value] "
 			or value.unresolved and ("^8[" .. value.status .. "] ")
@@ -1120,6 +1127,7 @@ function M.OpenPopup(configTab)
 	controls.review.tooltipText = "Answers and values the scan needs."
 	controls.list = new("ListControl"):ListControl(anchor, { 12, 72, width - 24, height - 156 }, 22, "VERTICAL", false, { })
 	controls.list.showRowSeparators = true
+	controls.list.OnAnyKeyDown = closeListOnEscape
 	controls.list.GetRowValue = function(self, column, index, value)
 		local option = optionsByName[value.var]
 		if column == 2 then
@@ -1434,6 +1442,7 @@ function M.OpenGuided(configTab, inventory, apply, onApplied)
 	controls.showAll.labelRight = true
 	controls.list = new("ListControl"):ListControl(anchor, { 12, 80, width - 24, height - 198 }, 22, "VERTICAL", false, { })
 	controls.list.showRowSeparators = true
+	controls.list.OnAnyKeyDown = closeListOnEscape
 	controls.list.GetRowValue = function(_, _, _, entry)
 		return (not entry.available and "^8[Not used] " or entry.selected and "^2[Chosen] " or colorCodes.WARNING .. "[Choose] ") .. "^7" .. entry.section .. ": "
 			.. entry.label
