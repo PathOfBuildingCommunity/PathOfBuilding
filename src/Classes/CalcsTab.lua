@@ -977,7 +977,9 @@ function CalcsTabClass:CalculateCombinedOffDefStat(original, modified)
 					(original.EnergyShieldRegenRecovery - modified.EnergyShieldRegenRecovery) / 1000
 	local modifiedDps = modified.CombinedDPS + (modified.Minion and modified.Minion.CombinedDPS or 0)
 	local dpsIncr = original.CombinedDPS + (original.Minion and original.Minion.CombinedDPS or 0) - modifiedDps
-	return dpsIncr / modifiedDps, defence
+	-- A non-damaging skill and an unchanged candidate have zero gain.
+	-- Dividing zero by zero would also turn the heatmap maximum into NaN.
+	return dpsIncr == 0 and 0 or dpsIncr / modifiedDps, defence
 end
 
 function CalcsTabClass:GetMiscCalculator()
