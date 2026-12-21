@@ -112,7 +112,15 @@ function calcs.getMiscCalculator(build)
 	local withoutBaseSnapshot = { skipBaseSnapshot = true }
 	return function(override, useFullDPS, options)
 		local calculateFullDPS = usedFullDPS and not (options and options.skipFullDPS) and (useFullDPS ~= false or build.viewMode == "TREE")
-		local specEnv = not calculateFullDPS and (options and options.reportSetup or withoutBaseSnapshot) or nil
+		local setup = options and options.reportSetup
+		local specEnv
+		if not calculateFullDPS then
+			specEnv = setup or withoutBaseSnapshot
+		elseif setup then
+			-- Source-dependent reports keep the ordinary base snapshot and
+			-- skill order. Only passive preparation is shared between passes.
+			specEnv = { reportCache = setup.reportCache }
+		end
 		local env, cachedPlayerDB, cachedEnemyDB, cachedMinionDB = calcs.initEnv(build, "CALCULATOR", override, specEnv, options and options.queryObserver)
 		-- Trigger-source calculations shared by this override's main and Full DPS passes
 		env.triggerSourceCache = { }
@@ -127,10 +135,11 @@ function calcs.getMiscCalculator(build)
 		end
 		-- With no selected groups the Full DPS column reads CombinedDPS.
 		-- Only a private, source-independent report may reuse this scalar.
-		local fallback = useFullDPS and not usedFullDPS and options and options.reportSetup
+		local fallback = useFullDPS and not usedFullDPS and setup
 			and not options.queryObserver and not options.skipFullDPS and independentPlayerSkill(env.player.mainSkill)
 		calcs.perform(env, options and options.skipEHP, fallback and "FullDPS" or stopAfter)
 		-- An ordinary skill pass can retain the environment in GlobalCache.
+		local reportCache = env.reportCache
 		env.reportCache = nil
 		if fallback and not env.player.mainSkill.mirage and not next(env.triggerSourceCache) then
 			return env.player.output, true
@@ -144,7 +153,10 @@ function calcs.getMiscCalculator(build)
 			-- prevent upcoming calculation from using Cached Data and thus forcing it to re-calculate new FullDPS roll-up 
 			-- without this, FullDPS increase/decrease when for node/item/gem comparison would be all 0 as it would be comparing
 			-- A with A (due to cache reuse) instead of A with B
-			local fullDPS = calcs.calcFullDPS(build, "CALCULATOR", override, { cachedPlayerDB = cachedPlayerDB, cachedEnemyDB = cachedEnemyDB, cachedMinionDB = cachedMinionDB, env = nil, triggerSourceCache = env.triggerSourceCache }, options and options.queryObserver)
+			local fullDPS = calcs.calcFullDPS(build, "CALCULATOR", override, {
+				cachedPlayerDB = cachedPlayerDB, cachedEnemyDB = cachedEnemyDB, cachedMinionDB = cachedMinionDB,
+				triggerSourceCache = env.triggerSourceCache, reportCache = reportCache,
+			}, options and options.queryObserver)
 			env.player.output.SkillDPS = fullDPS.skills
 			env.player.output.FullDPS = fullDPS.combinedDPS
 			env.player.output.FullDotDPS = fullDPS.TotalDotDPS
@@ -236,7 +248,6 @@ function calcs.getFullDPSPowerCalculator(build, calculate)
 			preparedEnv = env, lastPowerSkill = lastSkill,
 			cachedPlayerDB = cachedPlayerDB, cachedEnemyDB = cachedEnemyDB, cachedMinionDB = cachedMinionDB,
 		})
-		env.reportCache = nil
 		-- The report can retain this scalar within the same build revision.
 		-- Source-dependent candidates above run the ordinary calculator instead.
 		return { FullDPS = fullDPS.combinedDPS }, true
@@ -276,7 +287,7 @@ function calcs.calcFullDPS(build, mode, override, specEnv, queryObserver)
 
 	-- Only the private Power Report pass consumes just the total. Ordinary
 	-- callers also need the skill rows, including the empty list for no groups.
-	if not (specEnv and specEnv.preparedEnv) then
+	if not (specEnv and (specEnv.preparedEnv or specEnv.reportCache)) then
 		fullDPS.skills = { }
 	end
 	local fullEnv, cachedPlayerDB, cachedEnemyDB, cachedMinionDB
@@ -447,6 +458,9 @@ function calcs.calcFullDPS(build, mode, override, specEnv, queryObserver)
 			end
 		end
 	end
+
+	-- A source-dependent Full DPS pass may have published this environment.
+	fullEnv.reportCache = nil
 
 	-- Re-Add ailment DPS components
 	fullDPS.TotalDotDPS = 0
