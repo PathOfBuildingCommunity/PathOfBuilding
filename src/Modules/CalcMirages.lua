@@ -77,7 +77,7 @@ local function calculateMirage(env, config)
 	return not config.calcMainSkillOffence
 end
 
-function calcs.mirages(env)
+function calcs.mirages(env, costsOnly)
 	local config
 
 	if env.player.mainSkill.skillCfg.skillCond["usedByMirage"] or env.player.mainSkill.skillFlags.disable then
@@ -85,6 +85,10 @@ function calcs.mirages(env)
 	end
 
 	if env.player.mainSkill.skillData.triggeredByMirageArcher then
+		-- The archer contributes damage after the player's cost calculation.
+		if costsOnly then
+			return
+		end
 		config = {
 			calcMainSkillOffence = true,
 			mirageSkill = env.player.mainSkill,
