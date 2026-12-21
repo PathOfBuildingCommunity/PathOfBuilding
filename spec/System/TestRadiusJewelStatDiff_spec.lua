@@ -582,6 +582,29 @@ describe("TestRadiusJewelStatDiff", function()
 		assert.is_truthy(calcFunc(override), "calcFunc with removeNodes should return output")
 	end)
 
+	it("custom Impossible Escape without a radius or with an unknown keystone does nothing", function()
+		local spec, socketNode = setupAllocatedSocket()
+		local function customJewel(keystoneName, radiusLine)
+			return new("Item"):Item("Rarity: RARE\n" ..
+				"Custom Escape\n" ..
+				"Cobalt Jewel\n" ..
+				(radiusLine or "") ..
+				"Implicits: 0\n" ..
+				"Passive Skills in radius of " .. keystoneName .. " can be allocated without being connected to your tree\n")
+		end
+
+		for _, item in ipairs({
+			customJewel("Iron Reflexes"),
+			customJewel("Not A Keystone", "Radius: Small\n"),
+		}) do
+			assert.is_truthy(item.jewelData.impossibleEscapeKeystone)
+			equipJewelInSocket(item, socketNode)
+			spec:BuildAllDependsAndPaths()
+			runCallback("OnFrame")
+			assert.are.same({ }, spec:NodesInIntuitiveLeapLikeRadius(spec.nodes[socketNode.id]))
+		end
+	end)
+
 	it("AddItemTooltip emits a remove-comparison block for an equipped Timeless jewel", function()
 		local spec, socketNode = setupAllocatedSocket()
 
