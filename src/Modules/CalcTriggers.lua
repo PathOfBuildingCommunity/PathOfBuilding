@@ -102,8 +102,9 @@ end
 
 -- Calculate the impact other skills and source rate to trigger cooldown alignment have on the trigger rate
 -- for more details regarding the implementation see comments of #4599 and #5428
--- sharedCD is a final cooldown that belongs to the trigger itself, such as Temporal Mirage's. While it runs none of the skills can be triggered
-function calcMultiSpellRotationImpact(env, skillRotation, sourceRate, triggerCD, chance, actor, sharedCD)
+function calcMultiSpellRotationImpact(env, skillRotation, sourceRate, triggerCD, chance, actor)
+	-- Temporal Mirage puts the whole rotation on cooldown after each trigger.
+	local sharedCD = skillRotation.sharedCooldown
 	local rotationIndex = 1
 	local next_trigger = 0
 	local sharedNextTrig = 0
@@ -614,10 +615,10 @@ local function defaultTriggerHandler(env, config)
 
 			-- The trigger has a cooldown of its own, which every skill it can trigger shares
 			-- It belongs to the trigger rather than the triggered skill, so only the actor's global cooldown recovery applies to it
-			local sharedCD
 			if config.sharedCooldown then
 				local sharedIcdr = calcLib.mod(actor.modDB, nil, "CooldownRecovery")
-				sharedCD = config.sharedCooldown / sharedIcdr
+				local sharedCD = config.sharedCooldown / sharedIcdr
+				triggeredSkills.sharedCooldown = sharedCD
 				local sharedCDTickRounded = ceil_b(sharedCD, data.misc.ServerTickTime)
 				output.TriggerRateCap = m_min(output.TriggerRateCap, 1 / sharedCDTickRounded)
 				if breakdown then
@@ -859,7 +860,7 @@ local function defaultTriggerHandler(env, config)
 				elseif actor.mainSkill.skillFlags.globalTrigger and not config.triggeredSkillCond then -- Trigger does not use source rate breakpoints for one reason or another
 					output.SkillTriggerRate = output.EffectiveSourceRate
 				else -- Triggers like Cast on Crit go through simulation to calculate the trigger rate of each skill in the trigger group
-					output.SkillTriggerRate, simBreakdown = calcMultiSpellRotationImpact(env, config.triggeredSkillCond and triggeredSkills or {packageSkillDataForSimulation(actor.mainSkill, env)}, output.EffectiveSourceRate, (not actor.mainSkill.skillData.triggeredByBrand and ( triggerCD or triggeredCD ) or 0), triggerChance, actor, sharedCD)
+					output.SkillTriggerRate, simBreakdown = calcMultiSpellRotationImpact(env, config.triggeredSkillCond and triggeredSkills or {packageSkillDataForSimulation(actor.mainSkill, env)}, output.EffectiveSourceRate, (not actor.mainSkill.skillData.triggeredByBrand and ( triggerCD or triggeredCD ) or 0), triggerChance, actor)
 					local triggerBotsEffective = actor.modDB:Flag(nil, "HaveTriggerBots") and actor.mainSkill.skillTypes[SkillType.Spell]
 					if triggerBotsEffective then
 						output.SkillTriggerRate = 2 * output.SkillTriggerRate
@@ -948,7 +949,7 @@ local function defaultTriggerHandler(env, config)
 end
 
 -- The Sword of Ages' Temporal Mirage skill is not part of the exported skill data, only the support that marks the spells a mirage can use
--- Its in-game tooltip lists a 0.50 second cooldown, see #10555
+-- The tooltip in #10555 and https://poedb.tw/us/Temporal_Mirage give a 0.50 second cooldown.
 local temporalMirageCooldown = 0.5
 
 local configTable = {
