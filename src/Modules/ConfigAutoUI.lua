@@ -695,12 +695,23 @@ function M.AddControls(config, anchor)
 	local function fits(text)
 		return config.width == 0 or summaryX() + DrawStringWidth(14, "VAR", text) <= config.width - 24
 	end
+	local function skillHint()
+		local env = config.build.calcsTab.mainEnv
+		local skill = env and env.player.mainSkill
+		if skill and not model.SkillEnabled(skill) then
+			return "Main skill disabled. Check Skills and Items.", "Skill disabled"
+		elseif skill and skill.activeEffect.grantedEffect.id == "Melee" and not config.build.skillsTab.socketGroupList[1] then
+			return "Using Default Attack. Add a gem in Skills.", "Default Attack"
+		end
+	end
 	controls.setupSummary = new("LabelControl"):LabelControl({ "LEFT", controls.setupDetails, "RIGHT" }, { 8, 0, 0, 14 }, function()
 		if config.autoSetupError then return colorCodes.WARNING .. (fits("Setup failed. Try again.") and "Setup failed. Try again." or "Setup failed") end
 		if active() then
 			if config.autoSetupPending then return "^7Updating..." end
 			local state = config.autoSetupCache[active()]
 			if state and state.outdated then return colorCodes.WARNING .. (fits("Setup is out of date.") and "Setup is out of date." or "Out of date") end
+			local hint, short = skillHint()
+			if hint then return colorCodes.WARNING .. (fits(hint) and hint or short) end
 			local env = config.build.calcsTab.mainEnv
 			local name = env and env.player.mainSkill.activeEffect.grantedEffect.name
 			local status = state and state.summary and "Setup applied" or "Saved setup"
@@ -718,7 +729,8 @@ function M.AddControls(config, anchor)
 	end
 	controls.setupSummary.shown = function() return summaryEnd() <= config.width - 24 end
 	controls.setupAssumption.shown = function()
-		return active() ~= nil and not config.autoSetupError and summaryEnd() + 8 + controls.setupAssumption:GetProperty("width") <= config.width - 24
+		return active() ~= nil and not config.autoSetupError and not skillHint()
+			and summaryEnd() + 8 + controls.setupAssumption:GetProperty("width") <= config.width - 24
 	end
 end
 
