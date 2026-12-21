@@ -1163,7 +1163,8 @@ function TreeTabClass:BuildPowerReportList(currentStat)
 	-- search all nodes, ignoring ascendancies, sockets, etc.
 	for nodeId, node in pairs(self.build.spec.nodes) do
 		local isAlloc = node.alloc or self.build.calcsTab.mainEnv.grantedPassives[nodeId]
-		if (node.type == "Normal" or node.type == "Keystone" or node.type == "Notable") and not node.ascendancyName then
+		if (node.type == "Normal" or node.type == "Keystone" or node.type == "Notable") and not node.ascendancyName
+			and (isAlloc or (node.power.singleStat or 0) > 0) then
 			local pathDist = getNodePathDist(node, isAlloc)
 			local nodePower = (node.power.singleStat or 0) * powerMultiplier
 			local pathPower = (node.power.pathPower or 0) / pathDist * powerMultiplier
@@ -1174,7 +1175,7 @@ function TreeTabClass:BuildPowerReportList(currentStat)
 			for _, masteryEffect in ipairs(node.masteryEffects or { }) do
 				local effect = self.build.spec.tree.masteryEffects[masteryEffect.effect]
 				local effectPower = node.power.masteryEffects[masteryEffect.effect]
-				if effect and effectPower then
+				if effect and effectPower and (isAlloc or (effectPower.singleStat or 0) > 0) then
 					local effectLabelParts = isAlloc and not node.allMasteryOptions and node.sd or effect.stats or effect.sd
 					local name = effectLabelParts and node.dn..": "..t_concat(effectLabelParts, " / ") or node.dn
 					local nodePower = (effectPower.singleStat or 0) * powerMultiplier
@@ -1188,8 +1189,8 @@ function TreeTabClass:BuildPowerReportList(currentStat)
 	-- search all cluster notables and add to the list
 	for nodeName, node in pairs(self.build.spec.tree.clusterNodeMap) do
 		local isAlloc = node.alloc
-		if not isAlloc then
-			local nodePower = (node.power and node.power.singleStat or 0) * powerMultiplier
+		if not isAlloc and node.power and (node.power.singleStat or 0) > 0 then
+			local nodePower = node.power.singleStat * powerMultiplier
 			addReportEntry(node, node.dn, nodePower, 0, "Cluster", isAlloc, "--")
 		end
 	end

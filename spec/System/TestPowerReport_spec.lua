@@ -474,6 +474,9 @@ describe("On-demand Full DPS power reports", function()
 		finishReport(tab)
 		assert.is_true(list.pathScoresReady)
 		assert.is_not_nil(next(cache.paths))
+		for _, row in ipairs(list.originalList) do
+			assert.is_true(row.allocated or row.power > 0)
+		end
 		local scores = copyTable(list.originalList)
 
 		tab.fullDPSPowerCache = nil
@@ -924,7 +927,7 @@ describe("Power report relevance", function()
 		assert.is_false(calcs.newNodeRelevance(build.calcsTab.mainEnv, observation, { }):CanSkip({ addNodes = { [node] = true } }))
 	end)
 
-	it("reuses exact Full DPS prefixes and recalculates a zero-scoring node that becomes relevant", function()
+	it("skips hidden paths but keeps zero and negative nodes on the path to a visible upgrade", function()
 		local function node(id, name, parent)
 			local n = {
 				id = id, type = "Normal", power = { }, modKey = name,
@@ -945,22 +948,23 @@ describe("Power report relevance", function()
 		local changed = node(4, "Conditional", unused)
 		local tree = { nodes = { first, prefix, unused, changed }, tree = { clusterNodeMap = { } } }
 		local env = { radiusJewelList = { }, extraRadiusNodeList = { }, grantedPassives = { } }
-		local calls, unsafe = 0, false
+		local calls = 0
 		local function calculate(override, _, options)
 			local added = override.addNodes or { }
 			local value = 100
 			if options.queryObserver then
-				options.queryObserver:Query("BASE", 0, 0, nil, "First", "Prefix")
+				options.queryObserver:Query("BASE", 0, 0, nil, "First", "Prefix", "Conditional")
 				options.queryObserver.recorded = true
 			end
-			if added[prefix] and added[first] then
+			if added[first] and added[prefix] then
 				calls = calls + 1
-				value = added[changed] and 150 or 120
-				if options.pathObserver then
-					options.pathObserver:Query("BASE", 0, 0, nil, "Conditional")
-					options.pathObserver:RecordPath(env)
-					if unsafe then options.pathObserver.unsafe = "cached calculation" end
-				end
+				assert.is_true(added[unused])
+				assert.is_true(added[changed])
+				value = 150
+			elseif added[changed] then
+				value = 110
+			elseif added[prefix] then
+				value = 90
 			end
 			return { CombinedDPS = value }, true
 		end
@@ -972,14 +976,15 @@ describe("Power report relevance", function()
 		tab:PowerBuilder(nil, nil, true)
 		assert.are.equal(0, calls)
 		tab.deferredPowerPaths()
-		assert.are.equal(2, calls)
-		assert.are.equal(20, unused.power.pathPower)
-		assert.are.equal(0, changed.power.singleStat)
+		assert.are.equal(1, calls)
+		assert.are.equal(-10, prefix.power.singleStat)
+		assert.are.equal(0, unused.power.singleStat)
+		assert.are.equal(10, changed.power.singleStat)
 		assert.are.equal(50, changed.power.pathPower)
 
-		calls, unsafe = 0, true
+		calls = 0
 		tab:PowerBuilder()
-		assert.are.equal(3, calls)
+		assert.are.equal(1, calls)
 		assert.are.equal(50, changed.power.pathPower)
 	end)
 
@@ -1011,6 +1016,13 @@ describe("Power report relevance", function()
 		assert.is_nil((filter:BeginPath(mastery, unused, 3)))
 		prefix.path = { prefix, mastery.path[3] }
 		assert.is_nil((filter:BeginPath(mastery, unused, 3)))
+		-- An unsafe observation must never establish a reusable prefix.
+		local unsafe = calcs.newNodeRelevance(build.calcsTab.mainEnv, base, { })
+		local _, partial = unsafe:BeginPath(prefix, nil, 3)
+		partial:RecordPath(build.calcsTab.mainEnv)
+		partial.unsafe = "cached calculation"
+		unsafe:FinishPath(prefix, partial, 20)
+		assert.is_nil((unsafe:BeginPath(mastery, unused, 3)))
 	end)
 
 

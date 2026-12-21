@@ -735,15 +735,25 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration, deferPat
 		end
 	end
 
-	local function calculateAddNodePower(power, distance, node, score, buildPathNodes, masteryPower, effectNode)
+	local function calculateAddNodePower(power, distance, node, score, effectNode)
 		if useSingleStat then
 			power.singleStat = score
 			if node.path and not node.ascendancyName then
 				newPowerMax.singleStat = m_max(newPowerMax.singleStat, power.singleStat)
 				-- Only positive unallocated scores can appear in the report.
 				if distance > 1 and power.singleStat > 0 then
-					calculatePathPower(power, function() return { addNodes = buildPathNodes() } end, masteryPower and function(score)
-						masteryPower.pathPower = m_max(masteryPower.pathPower or 0, score)
+					calculatePathPower(power, function()
+						local pathNodes = { }
+						for _, pathNode in pairs(node.path) do
+							pathNodes[pathNode] = true
+						end
+						if effectNode then
+							pathNodes[node] = nil
+							pathNodes[effectNode] = true
+						end
+						return { addNodes = pathNodes }
+					end, effectNode and function(score)
+						node.power.pathPower = m_max(node.power.pathPower or 0, score)
 					end, node, effectNode)
 				else
 					power.pathPower = power.singleStat
@@ -799,10 +809,10 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration, deferPat
 						dist = math.max(math.min(leap.pathDist or 1000, dist), 1)
 					end
 				end
-				distanceMap[dist] = distanceMap[dist] or {}
-				distanceMap[dist][nodeId] = node
 				node.power.distance = dist
 				if (not self.nodePowerMaxDepth) or dist <= self.nodePowerMaxDepth then
+					distanceMap[dist] = distanceMap[dist] or { }
+					distanceMap[dist][nodeId] = node
 					total = total + 1
 				end
 			end
@@ -836,14 +846,7 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration, deferPat
 				if not cache[key] then
 					cache[key] = calcNodePower({ addNodes = { [node] = true } }, key)
 				end
-				local output = cache[key]
-				calculateAddNodePower(node.power, distance, node, output, function()
-					local pathNodes = { }
-					for _, pathNode in pairs(node.path) do
-						pathNodes[pathNode] = true
-					end
-					return pathNodes
-				end)
+				calculateAddNodePower(node.power, distance, node, cache[key])
 			elseif useSingleStat and node.alloc and node.modKey ~= "" and not self.mainEnv.grantedPassives[nodeId] then
 				local key = nodePowerCacheKey(node, radiusNodes)
 				if not cache[key] then
@@ -900,20 +903,9 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration, deferPat
 						if not cache[key] then
 							cache[key] = calcNodePower({ addNodes = { [effectNode] = true } }, key == effectNode and effectNode.powerReportIdentity or key)
 						end
-						local output = cache[key]
-						node.power.masteryEffects[effect.id] = { }
-						local effectPower = node.power.masteryEffects[effect.id]
-						calculateAddNodePower(effectPower, node.pathDist, node, output, function()
-							local pathNodes = {
-								[effectNode] = true
-							}
-							for _, pathNode in pairs(node.path) do
-								if pathNode ~= node then
-									pathNodes[pathNode] = true
-								end
-							end
-							return pathNodes
-						end, node.power, effectNode)
+						local effectPower = { }
+						node.power.masteryEffects[effect.id] = effectPower
+						calculateAddNodePower(effectPower, node.pathDist, node, cache[key], effectNode)
 						if useSingleStat then
 							node.power.singleStat = m_max(node.power.singleStat or 0, effectPower.singleStat)
 							if not deferredPaths or effectPower.pathPower ~= nil then
