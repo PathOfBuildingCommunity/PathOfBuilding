@@ -362,7 +362,7 @@ function Mechanics.ChargeGeneration(context)
 	local main, out = context.mainSkill, context.env.player.output
 	local rates, reasons, losses, lossesAtMaximum = { Power = 0, Frenzy = 0, Endurance = 0 }, { Power = { }, Frenzy = { }, Endurance = { } }, { }, { }
 	local names = { power = "Power", frenzy = "Frenzy", endurance = "Endurance" }
-	local onBlock = { }
+	local onBlock, onKill = { }, { }
 	local hits = context.selfHit and model.SkillEnabled(main) and policy.HitRate(context, out) or 0
 	local ownDamage = model.OwnDamage(main, out)
 	local function add(charge, rate, reason)
@@ -374,13 +374,15 @@ function Mechanics.ChargeGeneration(context)
 		if not charge then charge, trigger = text:match("^gain an? (%a+) charge (.+)$"); chance = charge and 100 end
 		local name = names[charge]
 		if name and tonumber(chance) > 0 then
-			local rate = trigger == "on hit" and hits or trigger == "on critical strike" and hits * (out.CritChance or 0) / 100
-				or trigger == "on kill" and ownDamage and policy.KillRate(context, "player") or 0
+			local rate = trigger == "on hit" and hits or trigger == "on critical strike" and hits * (out.CritChance or 0) / 100 or 0
 			local probability = math.min(100, tonumber(chance)) / 100
 			if trigger == "when you block" then
 				-- Swagger and other on-block sources use incoming hits, not the
 				-- player's attack rate. https://poedb.tw/us/Swagger
 				onBlock[name] = math.min(1, (onBlock[name] or 0) + probability)
+				t_insert(reasons[name], line.source .. "\n" .. line.text)
+			elseif trigger == "on kill" and ownDamage and policy.KillRate(context, "player") > 0 then
+				onKill[name] = math.min(1, (onKill[name] or 0) + probability)
 				t_insert(reasons[name], line.source .. "\n" .. line.text)
 			else
 				add(name, rate * probability, line.source .. "\n" .. line.text)
@@ -407,7 +409,9 @@ function Mechanics.ChargeGeneration(context)
 	end
 	-- Several lines can contribute to one chance stat. Never count more than
 	-- one generated charge of each type per hit plus one per personal kill.
-	for name, rate in pairs(rates) do rates[name] = math.min(rate, hits + (ownDamage and policy.KillRate(context, "player") or 0)) end
+	for name, rate in pairs(rates) do
+		rates[name] = math.min(rate, hits) + (onKill[name] or 0) * policy.KillRate(context, "player")
+	end
 	if next(onBlock) then
 		local blocks = policy.Incoming(context.settings, out, context.env.configInput.enemyDamageType).blockRate
 		for name, chance in pairs(onBlock) do
