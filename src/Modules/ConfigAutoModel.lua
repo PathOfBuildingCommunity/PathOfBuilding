@@ -1016,6 +1016,7 @@ local specific = {
 	waveOfConvictionExposureType = "Which Exposure does your Wave apply?",
 	elementalArmyExposureType = "Which Exposure does your minion apply?",
 	buffArcaneSurge = "How do you get Arcane Surge?",
+	buffFortification = "Only enable this if you stay Fortified during the fight.",
 	buffLifetap = "Do you spend enough life for Lifetap?",
 	conditionAtCloseRange = "Does your attack hit at close range?",
 	multiplierNearbyAlly = "How many minions stay near you?",

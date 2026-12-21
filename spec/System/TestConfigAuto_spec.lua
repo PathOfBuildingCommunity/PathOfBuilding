@@ -349,6 +349,11 @@ describe("TestConfigAuto", function()
 			build.itemsTab.slots["Ring 1"]:SetSelItemId(item.id)
 			draw()
 		end
+		local function detailRows()
+			local rows = { }
+			for _, row in ipairs(main.popups[1].controls.list.list) do rows[row.var] = row end
+			return rows
+		end
 		local function setup(index)
 			local config = build.configTab
 			config.controls.setupActivity:SetSel(index)
@@ -391,6 +396,12 @@ describe("TestConfigAuto", function()
 			setup(1)
 			assert.is_true(manual.buffFortification)
 			assert.is_falsy(config.input.buffFortification)
+			config.controls.setupDetails:Click()
+			local rows = detailRows()
+			local reason = rows.buffFortification.reason
+			assert.is_truthy(reason:find("Leap Slam", 1, true))
+			assert.is_falsy(reason:find("What gives you this effect?", 1, true))
+			main:ClosePopup()
 			applyVars({ "buffFortification" })
 			assert.is_true(config.input.buffFortification)
 		end)
@@ -423,11 +434,25 @@ describe("TestConfigAuto", function()
 			end
 			setup(1)
 			config.controls.setupDetails:Click()
-			local rows = { }
-			for _, row in ipairs(main.popups[1].controls.list.list) do rows[row.var] = row end
+			local rows = detailRows()
 			local reason = rows.buffFortification.reason
 			assert.is_truthy(reason:find("enabled in the manual set", 1, true))
 			assert.is_truthy(reason:find("disabled in the generated set", 1, true))
+		end)
+
+		it("describes the actual saved checkbox when a fresh setup would turn it off", function()
+			local config = build.configTab
+			config.input.buffFortification = true
+			recalc()
+			setup(1)
+			config.input.buffFortification = true
+			config.autoSetupCache[ui.Active(config)].baseline.input.buffFortification = true
+			loadBuildFromXML(build:SaveDB("code"), "Older Fortify setup")
+			draw()
+			build.configTab.controls.setupDetails:Click()
+			local rows = detailRows()
+			assert.are.equal("Outdated", rows.buffFortification.status)
+			assert.is_falsy(rows.buffFortification.reason:find("disabled in the generated set", 1, true))
 		end)
 
 		it("asks once before regenerating saved setups with different local preferences", function()

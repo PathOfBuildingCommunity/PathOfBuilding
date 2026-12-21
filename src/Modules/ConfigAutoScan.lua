@@ -904,7 +904,7 @@ local function proposeAuxiliarySkills(ctx)
 						and not ctx.derived.buffFortification then
 						ctx.propose({ var = "buffFortification", review = true,
 							label = "Do you stay Fortified with " .. name .. "?",
-							reason = name .. " is linked to Fortify Support. Confirm that you stay Fortified during the fight." })
+							reason = name .. " is linked to Fortify Support." })
 					end
 					if effect.grantedEffect.id == "SupportInfusedChannelling" and skill.skillTypes[SkillType.Channel]
 						and (skill ~= mainSkill or activity > 0) then
@@ -1674,9 +1674,8 @@ function M.BuildSetup(build, base, mapping, settings)
 			local status = kept and "Kept" or not applied[var] and "Left out" or estimated and "Estimated" or "From build"
 			local explanation = kept and "Kept from your manual setup."
 				or plainText.Reason(entry, entry.assessment, option, settings, applied[var] ~= nil)
-			if option.type == "check" and base.input[var] == true and not draft.input[var] and not kept then
-				if entry.status == "No source detected" then explanation = "No source found for this setting." end
-				explanation = explanation .. "\nIt remains enabled in the manual set but is disabled in the generated set."
+			if option.type == "check" and not kept and entry.status == "No source detected" then
+				explanation = "No source found for this setting."
 			end
 			local evidence = not kept and markerEvidence(entry)
 			if evidence and evidence ~= "" then explanation = evidence .. "\n" .. explanation end

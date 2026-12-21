@@ -706,6 +706,7 @@ end
 function M.OpenDetails(config)
 	local anchor, controls = { "TOPLEFT", nil, "TOPLEFT" }, { }
 	local set = M.Active(config)
+	local base = baseFor(config, set)
 	local state = set and inspectSaved(config, set)
 	local rows = state and state.summary and copyTable(state.summary) or { }
 	local overrides = set and set.autoOverrides or { }
@@ -717,6 +718,10 @@ function M.OpenDetails(config)
 		elseif value ~= row.value then
 			row.value, row.status = value, "Edited"
 			row.reason = "You changed this after the setup."
+		end
+		-- A fresh scan may disagree with the saved setup or a player override.
+		if optionsByName[row.var].type == "check" and base.input[row.var] == true and not set.input[row.var] then
+			row.reason = row.reason .. "\nIt remains enabled in the manual set but is disabled in the generated set."
 		end
 	end
 	local footerY = #rows > 0 and 260 or 44
