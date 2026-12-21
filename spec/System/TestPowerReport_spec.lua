@@ -445,6 +445,7 @@ describe("On-demand Full DPS power reports", function()
 		newBuild()
 		build.skillsTab:PasteSocketGroup("Fireball 20/0  1")
 		build.skillsTab.socketGroupList[1].includeInFullDPS = true
+		build.spec:AllocNode(assert(build.spec.nodes[3469]))
 		build.buildFlag = true
 		runCallback("OnFrame")
 		local tab, tree = build.calcsTab, build.treeTab
@@ -455,7 +456,7 @@ describe("On-demand Full DPS power reports", function()
 		local stat = findPowerStat("FullDPS")
 		tree:SetPowerCalc(stat)
 		finishReport(tab)
-		assert.is_nil(tab.deferredPowerPaths)
+		assert.is_false(tab.powerPathScoresReady)
 		assert.same({ }, list.originalList)
 		local maximum = tab.powerMax.singleStat
 		build.viewMode = "TREE"
@@ -486,20 +487,38 @@ describe("On-demand Full DPS power reports", function()
 		for _, row in ipairs(list.originalList) do
 			assert.is_true(row.allocated or row.power > 0)
 		end
-		local scores = copyTable(list.originalList)
+		local scores = copyTable(list.list)
+
+		-- Each filter must expose the same rows as a fresh complete calculation.
+		local filter = list.controls.filterSelect
+		filter.selFunc(3)
+		finishReport(tab)
+		assert.is_true(list.pathScoresReady)
+		local allocated = copyTable(list.list)
+		assert.is_true(#allocated > 0)
+		filter.selFunc(2)
+		finishReport(tab)
+		local clusters = copyTable(list.list)
+		assert.is_true(#clusters > #scores)
 
 		tab.fullDPSPowerCache = nil
 		tab.powerMax = nil
 		tab:PowerBuilder()
-		local exact = tree:BuildPowerReportList(stat)
+		local exact, formatPower = tree:BuildPowerReportList(stat)
+		list:SetReport(stat, exact, formatPower)
 		local function sortRows(a, b)
 			return a.id < b.id or a.id == b.id and a.name < b.name
 		end
-		table.sort(scores, sortRows)
-		table.sort(exact, sortRows)
-		assert.same(exact, scores)
+		for index, expected in ipairs({ scores, clusters, allocated }) do
+			list.showClusters, list.allocated = index == 2, index == 3
+			list:ReList()
+			table.sort(expected, sortRows)
+			table.sort(list.list, sortRows)
+			assert.same(expected, list.list)
+		end
 
 		tab:BuildOutput()
+		assert.same({ }, list.list)
 		assert.is_nil(tab.fullDPSPowerCache)
 	end)
 end)
@@ -982,9 +1001,11 @@ describe("Power report relevance", function()
 			miscCalculator = { calculate, { CombinedDPS = 100 } }, powerStat = findPowerStat("FullDPS"),
 		}, { __index = common.classes.CalcsTab })
 
-		tab:PowerBuilder(nil, nil, true)
+		local list = { shown = true, showMasteries = true }
+		tab:PowerBuilder(nil, nil, list)
 		assert.are.equal(0, calls)
-		tab.deferredPowerPaths()
+		tab.fullDPSPathsRequested = true
+		tab:PowerBuilder(nil, nil, list, true)
 		assert.are.equal(1, calls)
 		assert.are.equal(-10, prefix.power.singleStat)
 		assert.are.equal(0, unused.power.singleStat)

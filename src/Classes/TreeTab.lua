@@ -200,11 +200,14 @@ function TreeTabClass:TreeTab(build)
 		self.viewer.showHeatMap = state
 		self.controls.treeHeatMapStatSelect.shown = state
 
-		if state == false and ToastNotification:Exists(self.powerBuilderToastId) then
-			self.controls.powerReportList.shown = false 
-			ToastNotification:Remove(self.powerBuilderToastId)
-		elseif state == false then
-			self.controls.powerReportList.shown = false 
+		if not state then
+			self.controls.powerReportList.shown = false
+			if self.build.calcsTab.powerBuilder then
+				self:RefreshPowerReport()
+			end
+			if ToastNotification:Exists(self.powerBuilderToastId) then
+				ToastNotification:Remove(self.powerBuilderToastId)
+			end
 		end
 	end)
 
@@ -255,10 +258,8 @@ function TreeTabClass:TreeTab(build)
 		local list = self.controls.powerReportList
 		list.shown = not list.shown
 		local tab = self.build.calcsTab
-		if list.shown and tab.powerHeatMapOnly then
-			-- This also replaces an unfinished heatmap. Keep any scores
-			-- already cached for the current build revision.
-			self:SetPowerCalc(tab.powerStat)
+		if (list.shown and tab.powerHeatMapOnly) or (not list.shown and tab.powerBuilder) then
+			self:RefreshPowerReport()
 		end
 	end)
 
@@ -274,6 +275,9 @@ function TreeTabClass:TreeTab(build)
 		end
 	end)
 	self.controls.powerReportList.shown = false
+	self.controls.powerReportList.onFilter = function()
+		self:RefreshPowerReport()
+	end
 	self.controls.powerReportList.requestPathPower = function()
 		self:RequestPowerReportPaths()
 	end
@@ -308,7 +312,7 @@ function TreeTabClass:TreeTab(build)
 		if tab.powerHeatMapOnly then
 			self.powerReportRevision = nil
 		else
-			local report, formatPower = self:BuildPowerReportList(powerStat)
+			local report, formatPower = self:BuildPowerReportList(powerStat, self.controls.powerReportList)
 			self.controls.powerReportList:SetReport(powerStat, report, formatPower, tab.powerPathScoresReady)
 			self.powerReportRevision = self.build.outputRevision
 		end
@@ -1066,6 +1070,10 @@ function TreeTabClass:SetPowerReportDepth(depth)
 		local expanding = oldDepth and (not depth or depth > oldDepth)
 		local keepReport = expanding and not self.build.buildFlag and self.powerReportRevision == self.build.outputRevision
 		self:SetPowerCalc(tab.powerStat, keepReport)
+	else
+		tab.powerBuildFlag = true
+		tab.reusePowerScores = nil
+		self.powerReportRevision = nil
 	end
 end
 
@@ -1081,6 +1089,7 @@ function TreeTabClass:SetPowerCalc(powerStat, keepReport)
 		tab.fullDPSPathsRequested = nil
 	end
 	tab.powerBuildFlag = true
+	tab.reusePowerScores = nil
 	tab.powerStat = powerStat
 	if keepReport then
 		self.controls.powerReportList.label = "Expanding Power Report..."
@@ -1096,21 +1105,33 @@ function TreeTabClass:SetPowerCalc(powerStat, keepReport)
 	end
 end
 
+-- A filter change does not invalidate completed scores. Replace the
+-- traversal, but never override a pending build, stat or depth change.
+function TreeTabClass:RefreshPowerReport(keepRows)
+	local tab = self.build.calcsTab
+	if not tab.powerBuildFlag then
+		tab.reusePowerScores = tab.powerMax ~= nil
+		tab.powerBuildFlag = true
+	end
+	tab.powerBuilder = nil
+	if not keepRows then
+		self.controls.powerReportList:SetReport(tab.powerStat, nil, nil, not (tab.powerStat and tab.powerStat.requiresFullDPS))
+		self.powerReportRevision = nil
+	end
+end
+
 function TreeTabClass:RequestPowerReportPaths()
 	local tab = self.build.calcsTab
 	if tab.powerStat and tab.powerStat.requiresFullDPS and not tab.fullDPSPathsRequested then
+		-- Once requested, Per Point remains visible even when sorting by
+		-- another column. Keep it up to date across filters and depth changes.
 		tab.fullDPSPathsRequested = true
-		if tab.deferredPowerPaths and not tab.powerBuildFlag and not self.build.buildFlag then
-			tab.powerBuilder = coroutine.create(tab.deferredPowerPaths)
-			tab.deferredPowerPaths = nil
-		else
-			tab.powerBuildFlag = true
-		end
+		self:RefreshPowerReport(true)
 		self.controls.powerReportList.label = "Calculating Per Point..."
 	end
 end
 
-function TreeTabClass:BuildPowerReportList(currentStat)
+function TreeTabClass:BuildPowerReportList(currentStat, list)
 	local report = {}
 
 	if not (currentStat and currentStat.stat) then
@@ -1174,6 +1195,9 @@ function TreeTabClass:BuildPowerReportList(currentStat)
 	-- search all nodes, ignoring ascendancies, sockets, etc.
 	for nodeId, node in pairs(self.build.spec.nodes) do
 		local isAlloc = node.alloc or self.build.calcsTab.mainEnv.grantedPassives[nodeId]
+		if list and (list.allocated ~= (isAlloc or false) or node.type == "Mastery" and not list.showMasteries) then
+			goto continue
+		end
 		if (node.type == "Normal" or node.type == "Keystone" or node.type == "Notable") and not node.ascendancyName
 			and (isAlloc or (node.power.singleStat or 0) > 0) then
 			local pathDist = getNodePathDist(node, isAlloc)
@@ -1195,18 +1219,22 @@ function TreeTabClass:BuildPowerReportList(currentStat)
 				end
 			end
 		end
+		::continue::
 	end
 
-	-- search all cluster notables and add to the list
-	for nodeName, node in pairs(self.build.spec.tree.clusterNodeMap) do
-		local isAlloc = node.alloc
-		if not isAlloc and node.power and (node.power.singleStat or 0) > 0 then
-			local nodePower = node.power.singleStat * powerMultiplier
-			addReportEntry(node, node.dn, nodePower, 0, "Cluster", isAlloc, "--")
+	if not list or list.showClusters then
+		for _, node in pairs(self.build.spec.tree.clusterNodeMap) do
+			if not node.alloc and node.power and (node.power.singleStat or 0) > 0 then
+				local nodePower = node.power.singleStat * powerMultiplier
+				addReportEntry(node, node.dn, nodePower, 0, "Cluster", node.alloc, "--")
+			end
 		end
 	end
 
-	-- sort it
+	-- The list applies an explicit column sort after SetReport.
+	if list and list.sortColumn then
+		return report, formatPower
+	end
 	if displayStat.lowerIsBetter then
 		t_sort(report, function (a,b)
 			return a.power < b.power

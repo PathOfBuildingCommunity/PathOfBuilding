@@ -450,8 +450,12 @@ function CalcsTabClass:BuildOutput()
 	-- even when an individual node happens to have the same modifiers.
 	self.powerMetricCache = nil
 	self.fullDPSPowerCache = nil
-	self.deferredPowerPaths = nil
+	self.reusePowerScores = nil
 	self.powerBuildFlag = true
+	self.powerBuilder = nil
+	if self.build.treeTab and self.build.treeTab.powerReportRevision then
+		self.build.treeTab:RefreshPowerReport()
+	end
 
 	--[[
 	local start = GetTime()
@@ -488,17 +492,17 @@ end
 function CalcsTabClass:BuildPower(inputActive)
 	if self.powerBuildFlag then
 		self.powerBuildFlag = false
-		self.powerMax = nil
-		self.deferredPowerPaths = nil
+		local reuse = self.reusePowerScores
+		self.reusePowerScores = nil
+		if not reuse then
+			self.powerMax = nil
+		end
 		self.powerBuilderGeneration = (self.powerBuilderGeneration or 0) + 1
 		local generation = self.powerBuilderGeneration
-		-- The tree uses only unallocated node scores. A closed report needs
-		-- neither removal scores nor cluster templates or whole paths.
-		local heatMapOnly = not self.build.treeTab.controls.powerReportList.shown
-		self.powerHeatMapOnly = heatMapOnly
-		local deferPaths = not heatMapOnly and self.powerStat and self.powerStat.requiresFullDPS and not self.fullDPSPathsRequested
+		local list = self.build.treeTab.controls.powerReportList
+		self.powerHeatMapOnly = not list.shown
 		self.powerBuilder = coroutine.create(function(tab)
-			return tab:PowerBuilder(nil, generation, deferPaths, heatMapOnly)
+			return tab:PowerBuilder(nil, generation, list, reuse)
 		end)
 	end
 	if self.powerBuilder then
@@ -576,10 +580,9 @@ end
 -- Estimate the offensive and defensive power of all unallocated nodes
 ---@param disableRelevance boolean? Private validation opt-out; never persisted.
 ---@param reportGeneration integer? Generation owned by BuildPower.
----@param deferPaths boolean? Publish node scores without calculating whole-path scores.
----@param heatMapOnly boolean? Skip work used only by the report list.
-function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration, deferPaths, heatMapOnly)
-	-- local timer_start = GetTime()
+---@param list PowerReportListControl? Omit for a complete synchronous report.
+---@param reuse boolean? Only the visible report columns or rows changed.
+function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration, list, reuse)
 	reportGeneration = reportGeneration or self.powerBuilderGeneration
 	local function reportCancelled()
 		return reportGeneration and self.powerBuilderGeneration ~= reportGeneration
@@ -590,6 +593,14 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration, deferPat
 	local useFullDPS = self.powerStat and self.powerStat.requiresFullDPS or false
 	local useSingleStat = self.powerStat and self.powerStat.stat and not self.powerStat.ignoreForNodes
 	local stat = useSingleStat and self.powerStat.stat
+	-- The tree always needs unallocated singles, including masteries. Only
+	-- the visible report needs removals, cluster templates and whole paths.
+	local report = useSingleStat and (not list or list.shown)
+	local removals = report and (not list or list.allocated)
+	local clusters = report and (not list or list.showClusters)
+	local masteries = not list or list.showMasteries
+	local paths = report and (not list or not useFullDPS or self.fullDPSPathsRequested)
+	local addPaths = paths and (not list or not list.allocated)
 	local calcOptions = {
 		skipEHP = not (self.powerStat and self.powerStat.requiresEHP),
 		skipFullDPS = not useFullDPS,
@@ -619,12 +630,27 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration, deferPat
 			calcOptions.reportSetup.reportCache = { }
 		end
 	end
-	if useFullDPS and calcBase.FullDPS ~= nil then
-		calcFunc = self.calcs.getFullDPSPowerCalculator(self.build, calcFunc)
-	end
-	local function calcPower(override)
-		if relevance and relevance:CanSkip(override) then
+	-- A filter change or a warm cache can satisfy the entire request without
+	-- preparing a calculator. Only observe the baseline for new additions.
+	local prepared = false
+	local function calcPower(override, singleKey)
+		if singleKey and override.addNodes and not disableRelevance and not relevance then
+			local observation = self.calcs.newQueryObserver()
+			calcOptions.queryObserver = observation
+			local ok, nullOutput = pcall(calcFunc, { }, useFullDPS, calcOptions)
+			observation:Seal()
+			calcOptions.queryObserver = nil
+			if not ok then
+				error(nullOutput, 0)
+			end
+			relevance = self.calcs.newNodeRelevance(self.mainEnv, observation, nullOutput)
+		end
+		if singleKey and relevance and relevance:CanSkip(override) then
 			return relevance.output, true
+		end
+		if useFullDPS and calcBase.FullDPS ~= nil and not prepared then
+			calcFunc = self.calcs.getFullDPSPowerCalculator(self.build, calcFunc)
+			prepared = true
 		end
 		local output, canReuseFullDPS = calcFunc(override, useFullDPS, calcOptions)
 		return output, false, canReuseFullDPS
@@ -657,7 +683,7 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration, deferPat
 			local candidate = effect and buildMasteryEffectNode(node, effect) or node
 			override = candidate.alloc and { removeNodes = { [candidate] = true } } or { addNodes = { [candidate] = true } }
 		end
-		local output, skipped, canReuseFullDPS = calcPower(override)
+		local output, skipped, canReuseFullDPS = calcPower(override, singleKey)
 		if useSingleStat then
 			if entries and (stat ~= "FullDPS" or canReuseFullDPS) and (entry or metrics.count < POWER_METRIC_CACHE_MAX_ENTRIES) then
 				if not entry then
@@ -703,7 +729,6 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration, deferPat
 	local distanceMap = { }
 	local distanceList = { }
 	local masteryNodeList = { }
-	local deferredPaths = deferPaths and { }
 	local newPowerMax = {
 		singleStat = 0,
 		offence = 0,
@@ -714,69 +739,37 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration, deferPat
 	if not self.powerMax then
 		self.powerMax = newPowerMax
 	end
-	if coroutine.running() then
-		coroutine.yield()
-	end
-
-	if not disableRelevance then
-		local observation = self.calcs.newQueryObserver()
-		calcOptions.queryObserver = observation
-		local ok, nullOutput = pcall(calcPower, { })
-		observation:Seal()
-		calcOptions.queryObserver = nil
-		if not ok then
-			error(nullOutput, 0)
-		end
-		relevance = self.calcs.newNodeRelevance(self.mainEnv, observation, nullOutput)
-	end
-
 	local function masteryEffectCanBeAssignedToNode(node, masteryEffect)
 		local assignedNodeId = isValueInTable(self.build.spec.masterySelections, masteryEffect.effect)
 		return not assignedNodeId or assignedNodeId == node.id
 	end
 
-	local function calculatePathPower(power, buildOverride, updatePathPower)
-		local function calculate()
-			power.pathPower = calcNodePower(buildOverride())
-			if updatePathPower then
-				updatePathPower(power.pathPower)
-			end
-		end
-		if deferredPaths then
-			t_insert(deferredPaths, calculate)
-		else
-			calculate()
-		end
-	end
-
-	local function calculateAddNodePower(power, distance, node, score, effect)
+	local function calculateAddNodePower(power, distance, node, effect)
 		if useSingleStat then
-			power.singleStat = score
+			power.singleStat = power.singleStat or singleNodePower(node, effect)
 			if node.path and not node.ascendancyName then
 				newPowerMax.singleStat = m_max(newPowerMax.singleStat, power.singleStat)
-				-- Only positive unallocated scores can appear in the report.
-				if heatMapOnly then return end
+				if not addPaths or (effect and not masteries) or power.pathPower then return end
 				if distance > 1 and power.singleStat > 0 then
-					calculatePathPower(power, function()
-						local pathNodes = { }
-						for _, pathNode in pairs(node.path) do
-							pathNodes[pathNode] = true
-						end
-						if effect then
-							pathNodes[node] = nil
-							pathNodes[buildMasteryEffectNode(node, effect)] = true
-						end
-						return { addNodes = pathNodes }
-					end, effect and function(score)
-						node.power.pathPower = m_max(node.power.pathPower or 0, score)
-					end)
+					local pathNodes = { }
+					for _, pathNode in pairs(node.path) do
+						pathNodes[pathNode] = true
+					end
+					if effect then
+						pathNodes[node] = nil
+						pathNodes[buildMasteryEffectNode(node, effect)] = true
+					end
+					power.pathPower = calcNodePower({ addNodes = pathNodes })
 				else
 					power.pathPower = power.singleStat
 				end
 			end
 		elseif not self.powerStat or not self.powerStat.ignoreForNodes then
-			power.offence, power.defence = score.offence, score.defence
-			power.singleStat = power.offence
+			if not power.offence then
+				local score = singleNodePower(node, effect)
+				power.offence, power.defence = score.offence, score.defence
+				power.singleStat = power.offence
+			end
 			if node.path and not node.ascendancyName then
 				newPowerMax.offence = m_max(newPowerMax.offence, power.offence)
 				newPowerMax.defence = m_max(newPowerMax.defence, power.defence)
@@ -803,11 +796,15 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration, deferPat
 		if reportCancelled() then
 			return
 		end
-		wipeTable(node.power)
-		if node.type == "Mastery" then
-			node.power.masteryEffects = { }
+		if not reuse then
+			wipeTable(node.power)
+			if node.type == "Mastery" then
+				node.power.masteryEffects = { }
+			end
 		end
-		if node.modKey ~= "" and not self.mainEnv.grantedPassives[nodeId] and not (heatMapOnly and node.alloc) then
+		local remove = removals and not node.ascendancyName and (node.type == "Normal" or node.type == "Notable"
+			or node.type == "Keystone" or node.type == "Mastery" and masteries)
+		if node.modKey ~= "" and not self.mainEnv.grantedPassives[nodeId] and (not node.alloc or remove) then
 			if node.type == "Mastery" and node.allMasteryOptions then
 				if not (self.nodePowerMaxDepth and self.nodePowerMaxDepth < node.pathDist) then
 					t_insert(masteryNodeList, node)
@@ -838,13 +835,19 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration, deferPat
 	end
 	distanceMap = nil
 	table.sort(distanceList, function(a, b) return a[1] < b[1] end)
-	-- Count eligible cluster nodes
-	if useSingleStat and not heatMapOnly then
-		for _, node in pairs(self.build.spec.tree.clusterNodeMap) do
-			if not node.alloc and node.modKey ~= "" and not self.mainEnv.grantedPassives[node.id] then
-				total = total + 1
-			end
+	for _, node in pairs(self.build.spec.tree.clusterNodeMap) do
+		if not reuse then
+			node.power = wipeTable(node.power)
 		end
+		if clusters and not node.alloc and node.modKey ~= "" and not self.mainEnv.grantedPassives[node.id] then
+			total = total + 1
+		end
+	end
+	-- Clear stale scores before the first yield. A view change can now keep
+	-- even a partially calculated heatmap without mixing build revisions.
+	if coroutine.running() and not reuse then
+		coroutine.yield()
+		start = GetTime()
 	end
 
 	for _, data in ipairs(distanceList) do
@@ -852,29 +855,21 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration, deferPat
 		if self.nodePowerMaxDepth and self.nodePowerMaxDepth < distance then
 			break
 		end
-		for nodeId, node in pairs(nodes) do
+		for _, node in pairs(nodes) do
 			if reportCancelled() then
 				return
 			end
-			if not node.alloc and node.modKey ~= "" and not self.mainEnv.grantedPassives[nodeId] then
-				calculateAddNodePower(node.power, distance, node, singleNodePower(node))
-			elseif useSingleStat and node.alloc and node.modKey ~= "" and not self.mainEnv.grantedPassives[nodeId] then
-				node.power.singleStat = singleNodePower(node)
-				if node.depends and not node.ascendancyName then
+			if not node.alloc then
+				calculateAddNodePower(node.power, distance, node)
+			else
+				node.power.singleStat = node.power.singleStat or singleNodePower(node)
+				if paths and node.depends and not node.power.pathPower then
 					if #node.depends > 1 then
-						calculatePathPower(node.power, function()
-							local pathNodes = { }
-							for _, pathNode in pairs(node.depends) do
-								pathNodes[pathNode] = true
-							end
-							return { removeNodes = pathNodes }
-						end, node.type == "Mastery" and function(score)
-							local selected = self.build.spec.masterySelections[node.id]
-							local effect = selected and node.power.masteryEffects[selected]
-							if effect then
-								effect.pathPower = score
-							end
-						end)
+						local pathNodes = { }
+						for _, pathNode in pairs(node.depends) do
+							pathNodes[pathNode] = true
+						end
+						node.power.pathPower = calcNodePower({ removeNodes = pathNodes })
 					else
 						node.power.pathPower = node.power.singleStat
 					end
@@ -905,16 +900,15 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration, deferPat
 				local effect = self.build.spec.tree.masteryEffects[masteryEffect.effect]
 				if effect then
 					if effect.modKey ~= "" then
-						local effectPower = { }
+						local effectPower = node.power.masteryEffects[effect.id] or { }
 						node.power.masteryEffects[effect.id] = effectPower
-						calculateAddNodePower(effectPower, node.pathDist, node, singleNodePower(node, effect), effect)
+						calculateAddNodePower(effectPower, node.pathDist, node, effect)
 						if useSingleStat then
 							node.power.singleStat = m_max(node.power.singleStat or 0, effectPower.singleStat)
-							if not deferredPaths or effectPower.pathPower ~= nil then
-								effectPower.pathPower = effectPower.pathPower or effectPower.singleStat
-								node.power.pathPower = m_max(node.power.pathPower or 0, effectPower.pathPower)
-							elseif not node.path or node.ascendancyName then
+							if not node.path or node.ascendancyName then
 								effectPower.pathPower = effectPower.singleStat
+							end
+							if effectPower.pathPower then
 								node.power.pathPower = m_max(node.power.pathPower or 0, effectPower.pathPower)
 							end
 						elseif not self.powerStat or not self.powerStat.ignoreForNodes then
@@ -930,37 +924,20 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration, deferPat
 		end
 	end
 
-	-- Calculate the impact of every cluster notable
-	-- used for the power report screen
-	for nodeName, node in pairs(self.build.spec.tree.clusterNodeMap) do
-		if reportCancelled() then
-			return
-		end
-		if not node.power then
-			node.power = {}
-		end
-		wipeTable(node.power)
-		if useSingleStat and not heatMapOnly and not node.alloc and node.modKey ~= "" and not self.mainEnv.grantedPassives[node.id] then
-			node.power.singleStat = singleNodePower(node)
-			nodeIndex = nodeIndex + 1
-			yieldForPowerBudget()
+	if clusters then
+		for _, node in pairs(self.build.spec.tree.clusterNodeMap) do
+			if reportCancelled() then
+				return
+			end
+			if not node.alloc and node.modKey ~= "" and not self.mainEnv.grantedPassives[node.id] then
+				node.power.singleStat = node.power.singleStat or singleNodePower(node)
+				nodeIndex = nodeIndex + 1
+				yieldForPowerBudget()
+			end
 		end
 	end
 	self.powerMax = newPowerMax
-	self.powerPathScoresReady = not heatMapOnly and not deferPaths
-	if deferredPaths then
-		self.deferredPowerPaths = function()
-			start = GetTime()
-			total = #deferredPaths
-			for index, calculate in ipairs(deferredPaths) do
-				if reportCancelled() then return end
-				calculate()
-				nodeIndex = index
-				yieldForPowerBudget()
-			end
-			self.powerPathScoresReady = true
-		end
-	end
+	self.powerPathScoresReady = not useFullDPS or paths == true
 	self.powerBuilderInitialized = true
 	-- ConPrintf("Power Build time: %d ms", GetTime() - timer_start)
 end

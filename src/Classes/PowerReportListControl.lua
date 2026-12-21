@@ -30,25 +30,32 @@ function PowerReportListClass:PowerReportListControl(anchor, rect, nodeSelectCal
 	self.allocated = false
 	self.label = "Building Tree..."
 	
+	local function filterChanged()
+		self.sortColumn = 3 -- Sort by power
+		if self.onFilter then
+			self.onFilter()
+		else
+			self:ReList()
+			self:ReSort(3)
+		end
+	end
 	self.controls.filterSelect = new("DropDownControl"):DropDownControl({"BOTTOMRIGHT", self, "TOPRIGHT"}, {0, -2, 200, 20},
 		{ "Show Unallocated", "Show Unallocated & Clusters", "Show Allocated" },
 		function(index, value)
 			self.showClusters = index == 2
 			self.allocated = index == 3
-			self:ReList()
-			self:ReSort(3) -- Sort by power
+			filterChanged()
 		end)
 	self.controls.masteryCheck = new("CheckBoxControl"):CheckBoxControl({"RIGHT", self.controls.filterSelect, "LEFT"}, {-120, 0, 18}, "Show Masteries:", function(state)
 		self.showMasteries = state
-		self:ReList()
-		self:ReSort(3) -- Sort by power
+		filterChanged()
 	end, nil, true)
 	return self
 end
 
 function PowerReportListClass:SetReport(stat, report, formatPower, pathScoresReady)
 	if self.reportStat ~= stat then
-		self.pathPowerSortRequested = false
+		self.sortColumn = nil
 		self.reportStat = stat
 	end
 	self.pathScoresReady = pathScoresReady ~= false
@@ -67,14 +74,14 @@ function PowerReportListClass:SetReport(stat, report, formatPower, pathScoresRea
 	end
 
 	self:ReList()
-	if self.pathScoresReady and self.pathPowerSortRequested then
-		self:ReSort(5)
+	if report and self.sortColumn and (self.sortColumn ~= 5 or self.pathScoresReady) then
+		self:ReSort(self.sortColumn)
 	end
 end
 
 function PowerReportListClass:ReSort(colIndex)
-	self.pathPowerSortRequested = colIndex == 5
-	if self.pathPowerSortRequested and self.pathScoresReady == false then
+	self.sortColumn = colIndex
+	if colIndex == 5 and self.pathScoresReady == false then
 		if self.requestPathPower then
 			self.requestPathPower()
 		end
