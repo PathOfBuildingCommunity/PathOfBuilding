@@ -1757,6 +1757,11 @@ function M.BuildSetup(build, base, mapping, settings, editedSet)
 				or plainText.Reason(entry, entry.assessment, option, settings, applied[var] ~= nil)
 			if option.type == "check" and not kept and entry.status == "No source detected" then
 				explanation = "No source found for this setting."
+				if not mapping and var == "conditionKilledRecently" then
+					explanation = "Boss fights assume no kills."
+				elseif not mapping and var == "buffOnslaught" then
+					explanation = "No source found without kills. Boss fights assume no kills."
+				end
 			end
 			local evidence = not kept and markerEvidence(entry)
 			if evidence and evidence ~= "" then explanation = evidence .. "\n" .. explanation end

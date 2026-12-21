@@ -394,6 +394,10 @@ local function askSettings(config, resume)
 	main:OpenPopup(460, 122, "Auto-configure settings", controls, nil, nil, "keepSaved")
 end
 
+local function setupValues(set)
+	return textOf({ set.input, set.placeholder, set.customModsList })
+end
+
 -- Custom groups and target edits change the estimates themselves. Feed them
 -- to the isolated calculation as well as preserving the player's final values.
 local function scanSetup(config, base, set, activity, settings, reset)
@@ -452,7 +456,7 @@ local function regenerate(config, base, set, activity, stamp, reset)
 		set.input, set.placeholder, set.customModsList = draft.input, draft.placeholder, draft.customModsList
 	end
 	scanner.RecordSettingChecks(config, set, report, applied, settings)
-	cache[set] = { stamp = stamp, summary = summary, baseline = baseline }
+	cache[set] = { stamp = stamp, summary = summary, baseline = baseline, inspected = setupValues(set) }
 	return set, changed
 end
 
@@ -726,20 +730,37 @@ end
 -- Details popup
 -- ============================================================================
 
--- A set loaded from a file has no summary. Details rebuilds it read-only from the
--- current sources and records whether a fresh setup would change the saved values.
-local function inspectSaved(config, set)
+-- A saved setup has no summary. Edits to the enemy or custom modifiers can
+-- also invalidate a previous explanation without changing the build's gear.
+local function inspectSetup(config, set)
 	local state = config.autoSetupCache[set]
-	if state and state.summary then return state end
+	local values = setupValues(set)
+	if state and state.summary and state.inspected == values then return state end
 	local base = baseFor(config, set)
 	local ok, draft, summary = pcall(scanSetup, config, base, set, set.autoActivity, preferences.ForSetup(config, set))
 	if not ok then
 		ConPrintf("Auto-configure could not check this setup: %s", tostring(draft))
-		return state
+		return
 	end
 	state = state or { baseline = savedBaseline(set) }
 	applyOverrides(draft.input, set.autoOverrides or { })
-	state.summary, state.outdated = summary, not scanner.SameSetupValues(set, draft)
+	state.summary, state.outdated, state.inspected = summary, not scanner.SameSetupValues(set, draft), values
+	if state.outdated then
+		-- A removed item can make a previously generated option disappear
+		-- from the scan entirely. Show what Update would remove as well.
+		local listed = { }
+		for _, row in ipairs(summary) do listed[row.var] = true end
+		for var, value in pairs(set.input) do
+			local option = optionsByName[var]
+			if option and not listed[var] and value ~= draft.input[var] and support.IsInScope(var) then
+				local proposed = scanner.SetupValueLabel(var, draft.input, draft.placeholder)
+				if proposed ~= scanner.SetupValueLabel(var, set.input, set.placeholder) then
+					t_insert(summary, { var = var, label = StripEscapes(option.label):gsub("[?:]$", ""), value = proposed,
+						reason = "The current build no longer calls for this setting." })
+				end
+			end
+		end
+	end
 	config.autoSetupCache[set] = state
 	return state
 end
@@ -748,7 +769,7 @@ function M.OpenDetails(config)
 	local anchor, controls = { "TOPLEFT", nil, "TOPLEFT" }, { }
 	local set = M.Active(config)
 	local base = baseFor(config, set)
-	local state = set and inspectSaved(config, set)
+	local state = set and inspectSetup(config, set)
 	local rows = state and state.summary and copyTable(state.summary) or { }
 	local overrides = set and M.CaptureOverrides(config, set) or { }
 	local listed = { }
@@ -765,7 +786,7 @@ function M.OpenDetails(config)
 			row.value, row.status = value, "Edited"
 			row.reason = "You changed this setting. Update setup keeps your edit."
 		elseif value ~= row.value and state and state.outdated then
-			row.reason = "Saved as " .. value .. ". A fresh scan suggests " .. row.value .. ".\n" .. row.reason
+			row.reason = "Currently " .. value .. ". A fresh scan suggests " .. row.value .. ".\n" .. row.reason
 			row.value, row.status = value, "Outdated"
 		end
 		local option = optionsByName[row.var]
