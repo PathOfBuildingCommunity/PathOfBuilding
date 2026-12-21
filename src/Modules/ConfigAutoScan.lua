@@ -1666,9 +1666,14 @@ end
 function M.BuildSetup(build, base, mapping, settings)
 	settings = settings and preferences.Normalize(settings) or preferences.Get(main)
 	local draft = startingSetup(base, settings)
-	-- Clearing maps fights regular monsters; a boss fight keeps the base set's
-	-- (or PoB's default) boss type. Enemy stat placeholders follow natively.
-	if mapping and not profiles.KeepsSetting("enemyIsBoss", settings) then draft.input.enemyIsBoss = "None" end
+	-- A manual mapping set often has "No" selected. Preserve a specific boss
+	-- tier, otherwise use the same boss preset as a fresh Configuration tab.
+	local boss = optionsByName.enemyIsBoss
+	if mapping then
+		draft.input.enemyIsBoss = "None"
+	elseif draft.input.enemyIsBoss == "None" or not isValidChoice(boss.list, draft.input.enemyIsBoss) then
+		draft.input.enemyIsBoss = boss.list[boss.defaultIndex].val
+	end
 	local config = setmetatable({ input = draft.input, placeholder = draft.placeholder, activeConfigSetId = draft.id,
 		configSets = { [draft.id] = draft } }, { __index = build.configTab })
 	local isolated = setmetatable({ configTab = config }, { __index = build })

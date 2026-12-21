@@ -820,8 +820,13 @@ describe("TestConfigAuto", function()
 				if option.type == "check" and option.defaultState == true then assert.are_not.equal(false, maps.input[option.var], option.var) end
 			end
 			local mapsResist = build.calcsTab.mainEnv.enemy.modDB:Sum("BASE", nil, "FireResist")
+			manual.input.enemyIsBoss = "None"
 			config.controls.setupActivity:SetSel(1)
 			draw()
+			assert.are.equal("Pinnacle", config.input.enemyIsBoss)
+			assert.are.equal("None", manual.input.enemyIsBoss)
+			manual.input.enemyIsBoss = "Uber"
+			assert.are.equal("Uber", auto.BuildSetup(build, manual, false).input.enemyIsBoss)
 			assert.are_not.equal(maps, config.configSets[config.activeConfigSetId])
 			assert.is_true(build.calcsTab.mainEnv.enemy.modDB:Sum("BASE", nil, "FireResist") > mapsResist)
 			-- From the manual set, the dropdown selects an existing setup
