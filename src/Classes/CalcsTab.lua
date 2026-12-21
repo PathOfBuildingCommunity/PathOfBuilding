@@ -745,8 +745,13 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration, list, re
 	if not self.powerMax then
 		self.powerMax = newPowerMax
 	end
+	-- Both the progress count and the evaluation visit every mastery option.
+	local assignedMasteries = { }
+	for nodeId, effectId in pairs(self.build.spec.masterySelections or { }) do
+		assignedMasteries[effectId] = assignedMasteries[effectId] or nodeId
+	end
 	local function masteryEffectCanBeAssignedToNode(node, masteryEffect)
-		local assignedNodeId = isValueInTable(self.build.spec.masterySelections, masteryEffect.effect)
+		local assignedNodeId = assignedMasteries[masteryEffect.effect]
 		return not assignedNodeId or assignedNodeId == node.id
 	end
 

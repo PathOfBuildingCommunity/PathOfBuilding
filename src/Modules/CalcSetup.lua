@@ -226,19 +226,22 @@ function calcs.probeNodeContribution(env, node)
 	if env.extraRadiusNodeList[node.id] then
 		return nil
 	end
-	local probe = setmetatable(copyTable(node, true), getmetatable(node))
-	probe.grantedSkills = { }
+	-- Only grantedSkills is written outside radius processing. Keep it
+	-- private and read the rest of the node through the original table.
+	local probe = setmetatable({ grantedSkills = { } }, { __index = node })
 	local probeEnv = { radiusJewelList = { }, allocNodes = { [node.id] = probe } }
 	local mods, explode = calcs.buildModListForNode(probeEnv, probe)
-	local counts = {
-		allocatedNotableCount = 0, allocatedKeystoneCount = 0,
-		allocatedMasteryCount = 0, allocatedMasteryTypeCount = 0,
-		allocatedMasteryTypes = { }, allocatedTattooTypes = { },
-	}
-	calcs.updateAllocatedNodeCounts(counts, node, 1)
-	calcs.addAllocatedNodeCountMods(mods, counts)
-	for tattooType, count in pairs(counts.allocatedTattooTypes) do
-		mods:NewMod("Multiplier:" .. tattooType, "BASE", count)
+	if node.type ~= "Normal" or node.isTattoo then
+		local counts = {
+			allocatedNotableCount = 0, allocatedKeystoneCount = 0,
+			allocatedMasteryCount = 0, allocatedMasteryTypeCount = 0,
+			allocatedMasteryTypes = { }, allocatedTattooTypes = { },
+		}
+		calcs.updateAllocatedNodeCounts(counts, node, 1)
+		calcs.addAllocatedNodeCountMods(mods, counts)
+		for tattooType, count in pairs(counts.allocatedTattooTypes) do
+			mods:NewMod("Multiplier:" .. tattooType, "BASE", count)
+		end
 	end
 	return mods, next(probe.grantedSkills) ~= nil, explode ~= nil
 end
