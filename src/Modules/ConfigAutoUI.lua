@@ -440,6 +440,9 @@ local function regenerate(config, base, set, activity, stamp, reset)
 	for var, value in pairs(overrides) do
 		if draft.input[var] == set.input[var] then baseline.overrides[var] = value end
 	end
+	-- Removing an edit is undoable even when today's estimate happens to
+	-- match it. Future gear changes can give a different result.
+	local removedEdits = reset and (set.autoOverrides ~= nil or hasCustomModsOverride(set))
 	if reset then set.autoOverrides = nil end
 	applyOverrides(draft.input, overrides)
 	set.autoBaseModsHash = customModsHash(base)
@@ -449,7 +452,7 @@ local function regenerate(config, base, set, activity, stamp, reset)
 	for var in pairs(bypassSkills) do
 		if applied[var] and applied[var].value == false then set.autoNaturalCooldown = var end
 	end
-	local changed = created or not scanner.SameSetupValues(set, draft)
+	local changed = created or removedEdits or not scanner.SameSetupValues(set, draft)
 		or set.autoSettings ~= nil and preferences.Key(set.autoSettings, true) ~= preferences.Key(settings, true)
 	set.autoSettings = settings
 	if changed then
