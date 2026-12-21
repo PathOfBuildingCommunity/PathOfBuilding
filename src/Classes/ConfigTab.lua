@@ -1352,8 +1352,11 @@ end
 
 function ConfigTabClass:CreateUndoState()
 	local configSet = self.configSets[self.activeConfigSetId]
+	local setup = self.autoSetupCache[configSet]
 	return {
 		configSetId = configSet.id,
+		autoBaseline = setup and setup.baseline,
+		autoSourceHash = setup and autoSetup.SourceHash(self, configSet),
 		autoBaseModsHash = configSet.autoBaseModsHash,
 		autoNaturalCooldown = configSet.autoNaturalCooldown,
 		autoSettings = configSet.autoSettings,
@@ -1389,6 +1392,16 @@ function ConfigTabClass:RestoreUndoState(state)
 		end
 		if state.customModsList then
 			configSet.customModsList = copyTable(state.customModsList)
+		end
+		if configSet.autoActivity and state.autoBaseline then
+			local setup = self.autoSetupCache[configSet]
+			if not setup or setup.baseline ~= state.autoBaseline then
+				-- Restore the generated values this edit was based on. As on
+				-- load, don't immediately overwrite Undo when gear has changed.
+				self.autoSetupCache[configSet] = { loaded = true, hash = state.autoSourceHash, baseline = state.autoBaseline }
+				self.autoSetupPending = nil
+			end
+			autoSetup.CaptureOverrides(self, configSet)
 		end
 	else
 		wipeTable(configSet.input)
