@@ -362,6 +362,7 @@ function Mechanics.ChargeGeneration(context)
 	local main, out = context.mainSkill, context.env.player.output
 	local rates, reasons, losses, lossesAtMaximum = { Power = 0, Frenzy = 0, Endurance = 0 }, { Power = { }, Frenzy = { }, Endurance = { } }, { }, { }
 	local names = { power = "Power", frenzy = "Frenzy", endurance = "Endurance" }
+	local onBlock = { }
 	local hits = context.selfHit and model.SkillEnabled(main) and policy.HitRate(context, out) or 0
 	local ownDamage = model.OwnDamage(main, out)
 	local function add(charge, rate, reason)
@@ -376,7 +377,14 @@ function Mechanics.ChargeGeneration(context)
 			local rate = trigger == "on hit" and hits or trigger == "on critical strike" and hits * (out.CritChance or 0) / 100
 				or trigger == "on kill" and ownDamage and policy.KillRate(context, "player") or 0
 			local probability = math.min(100, tonumber(chance)) / 100
-			add(name, rate * probability, line.source .. "\n" .. line.text)
+			if trigger == "when you block" then
+				-- Swagger and other on-block sources use incoming hits, not the
+				-- player's attack rate. https://poedb.tw/us/Swagger
+				onBlock[name] = math.min(1, (onBlock[name] or 0) + probability)
+				t_insert(reasons[name], line.source .. "\n" .. line.text)
+			else
+				add(name, rate * probability, line.source .. "\n" .. line.text)
+			end
 		end
 		for _, name in pairs(names) do
 			if text:find("lose", 1, true) and text:find(name:lower() .. " charge", 1, true) then losses[name] = true end
@@ -400,6 +408,12 @@ function Mechanics.ChargeGeneration(context)
 	-- Several lines can contribute to one chance stat. Never count more than
 	-- one generated charge of each type per hit plus one per personal kill.
 	for name, rate in pairs(rates) do rates[name] = math.min(rate, hits + (ownDamage and policy.KillRate(context, "player") or 0)) end
+	if next(onBlock) then
+		local blocks = policy.Incoming(context.settings, out, context.env.configInput.enemyDamageType).blockRate
+		for name, chance in pairs(onBlock) do
+			add(name, blocks * chance, string.format("%.2f blocks/s with %.1f%% chance per block.", blocks, chance * 100))
+		end
+	end
 	-- Enduring Cry grants one Endurance Charge per X Warcry Power on each
 	-- self-used activation; the native power of the selected target decides.
 	local bursts = { }
@@ -510,7 +524,7 @@ function Mechanics.Detect(context)
 			assumption.applyTogether = { "override" .. charge .. "Charges" }
 			assumption.chargeCount = { kind = charge, value = amount }
 			emit("use" .. charge .. "Charges", reason, review, "Use an estimated " .. amount .. " " .. charge .. " Charges", nil, nil, assumption)
-			emit("override" .. charge .. "Charges", reason, false, charge .. " Charges: " .. amount, amount, { "use" .. charge .. "Charges" }, assumption)
+			emit("override" .. charge .. "Charges", reason, review, charge .. " Charges: " .. amount, amount, { "use" .. charge .. "Charges" }, assumption)
 		elseif cap > 0 and retainedCap == 0 and rate > 0 then
 			emit("use" .. charge .. "Charges",
 				"You lose all " .. charge .. " Charges on reaching the maximum of one.", false,

@@ -151,6 +151,11 @@ local function detectionEnv(build, planned)
 		for var in pairs(rules.neutralInputs) do config.input[var], config.placeholder[var] = nil, nil end
 	end
 	for _, rules in ipairs({ batch, history, stacks, resources, choices, position, shrines }) do rules.Neutralize(config) end
+	-- CalcOffence cannot calculate a Ruthless chance for an unknown mode.
+	-- Keep the original value for the policy check and its review warning.
+	if config.input.ruthlessSupportMode ~= nil and not isValidChoice(optionsByName.ruthlessSupportMode.list, config.input.ruthlessSupportMode) then
+		config.input.ruthlessSupportMode = nil
+	end
 	for var, value in pairs(planned or { }) do
 		local option, valid = optionsByName[var], false
 		if structural[var] and option then
@@ -1045,7 +1050,8 @@ local function holdForPolicy(ctx, policyVar, description, note, unresolved)
 			if unresolved then entry.unresolved, entry.status = true, "Main trigger source missing" end
 			entry.assumption = copyTable(entry.assumption or { description = description }, true)
 			entry.assumption.automatic = false
-			entry.assumption.applyTogether = entry.assumption.applyTogether or { }
+			entry.assumption.applyTogether = copyTable(entry.assumption.applyTogether or { }, true)
+			entry.policyWarning = description
 			t_insert(entry.assumption.applyTogether, policyVar)
 			entry.reason = entry.reason .. note
 		end
@@ -1080,6 +1086,17 @@ local function collectFollowingStates(ctx)
 		end
 	end
 end
+-- An unset Ruthless mode averages hits in CalcOffence. Unset default-off
+-- checkboxes are off, including Unleash and Cold Snap's cooldown bypass.
+local function rotationValue(input, var)
+	local value = input[var]
+	if value == nil then
+		if var == "ruthlessSupportMode" then return "AVERAGE" end
+		local option = optionsByName[var]
+		if option.type == "check" and not option.defaultState then return false end
+	end
+	return value
+end
 local function resolveTriggerPolicies(ctx)
 	local found, env, input = ctx.found, ctx.env, ctx.originalBuild.configTab.input
 	-- Resolve the actual main Doom Blast actor's source first.
@@ -1094,8 +1111,9 @@ local function resolveTriggerPolicies(ctx)
 	for policyVar in pairs(choices.rotationVars) do
 		local proposal = found[policyVar]
 		if proposal then
-			local matches = ctx.planned and ctx.planned[policyVar] ~= nil or input[policyVar] == env.configInput[policyVar]
-			if not isValidChoice(proposal.choices, env.configInput[policyVar]) or not matches then
+			local value = rotationValue(env.configInput, policyVar)
+			local matches = ctx.planned and ctx.planned[policyVar] ~= nil or rotationValue(input, policyVar) == value
+			if not isValidChoice(proposal.choices, value) or not matches then
 				holdForPolicy(ctx, policyVar, "Confirm your main skill's cast mode first.",
 					"\nThe saved cast mode is unsupported or changed: " .. policyVar .. ".")
 			end

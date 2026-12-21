@@ -278,7 +278,7 @@ function Advanced.Detect(context)
 					context.propose({ var = rule.condition, reason = reason, review = not frequent, assumption = assumption,
 						label = frequent and ("Enemy " .. ailment:lower() .. " from your build")
 							or ("Do you keep " .. ailment .. " applied during this fight?") })
-					emit(rule.magnitude, reason, not frequent, ailment .. " effect: " .. magnitude .. "%", magnitude, { rule.condition })
+					emit(rule.magnitude, reason, not frequent, ailment .. " effect: " .. magnitude .. "%", magnitude, { rule.condition }, assumption)
 				end
 				if rule.recent and selfHit and estimate > 0 and chance > 0 then
 					local assumption = policy.Rate(context.settings, frequency, math.min(seconds, 4))

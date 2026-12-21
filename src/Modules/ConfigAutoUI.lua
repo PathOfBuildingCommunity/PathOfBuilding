@@ -474,14 +474,14 @@ end
 
 -- Switches to the generated set for the activity, creating or regenerating it as
 -- needed, with one undo step. Returns true when a set was selected.
-function M.Select(config, activity, reset)
+function M.Select(config, activity, reset, force)
 	if not M.IsActivity(activity) then return end
 	if config.autoAskSettings then
-		askSettings(config, function() M.Select(config, activity, reset) end)
+		askSettings(config, function() M.Select(config, activity, reset, force) end)
 		return
 	end
 	local target, base, current = findSetup(config, activity)
-	local chosen, changed = generate(config, base, target, activity, current == base, reset)
+	local chosen, changed = generate(config, base, target, activity, force or current == base, reset)
 	if not chosen then return end
 	config.autoSetupPending = nil
 	if chosen ~= current or changed then
@@ -616,7 +616,7 @@ end
 
 -- Narrow tabs stack Details and the summary on a second row
 local function compact(config)
-	return not M.Active(config) and config.width > 0 and config.width < 414
+	return config.width > 0 and config.width < 414
 end
 
 -- Height the setup block takes above the native form, including its gap
@@ -642,34 +642,46 @@ function M.AddControls(config, anchor)
 			M.Select(config, entry.val)
 		end
 	end)
-	controls.setupActivity.tooltipText = "Choose what your build is doing."
+	controls.setupActivity.tooltipText = "Choose a boss fight without kills or mapping with regular kills."
 	controls.setupActivity.shown = M.Enabled
-	controls.autoConfigure = new("ButtonControl"):ButtonControl({ "LEFT", controls.setupActivity, "RIGHT" }, { 8, 0, 120, 20 }, "Set up my build", function()
-		M.Select(config, controls.setupActivity:GetSelValueByKey("val"))
+	controls.autoConfigure = new("ButtonControl"):ButtonControl({ "LEFT", controls.setupActivity, "RIGHT" }, { 8, 0, 120, 20 }, function()
+		return active() and "Update setup" or "Set up my build"
+	end, function()
+		M.Select(config, controls.setupActivity:GetSelValueByKey("val"), false, true)
 	end)
-	controls.autoConfigure.shown = function() return not active() end
+	controls.autoConfigure.shown = M.Enabled
+	controls.autoConfigure.tooltipText = function()
+		return active() and "Scan again and keep your edits to this setup."
+			or "Create a separate setup using your gear, skills and tree. Your manual setup stays unchanged."
+	end
 	controls.setupDetails = new("ButtonControl"):ButtonControl(anchor, { 0, 0, 70, 20 }, "Details...", function() M.OpenDetails(config) end)
-	controls.setupDetails.x = function() return active() and 168 or stacked() and 10 or 296 end
+	controls.setupDetails.x = function() return stacked() and 10 or 296 end
 	controls.setupDetails.y = function() return stacked() and 24 or 0 end
 	controls.setupDetails.shown = M.Enabled
 	-- One row: the summary and the activity's assumption follow the buttons
 	controls.setupSummary = new("LabelControl"):LabelControl({ "LEFT", controls.setupDetails, "RIGHT" }, { 8, 0, 0, 14 }, function()
-		if config.autoSetupError then return colorCodes.WARNING .. "Could not update. Open Details." end
+		if config.autoSetupError then return colorCodes.WARNING .. "Update failed. Try again." end
 		if active() then
 			if config.autoSetupPending then return "^7Updating setup for your changes..." end
 			local state = config.autoSetupCache[active()]
-			if state and state.outdated then return colorCodes.WARNING .. "Setup is out of date. Open Details to refresh it." end
+			if state and state.outdated then return colorCodes.WARNING .. "Setup is out of date." end
 			local env = config.build.calcsTab.mainEnv
 			local name = env and env.player.mainSkill.activeEffect.grantedEffect.name
 			-- A set loaded from a file is only checked against a fresh scan in Details
 			return (state and state.summary and "^7Setup applied" or "^7Saved setup") .. (name and (" for " .. name) or "")
 		end
-		return "^7Use your gear, skills and tree."
+		return "^7Your manual setup stays unchanged."
 	end)
 	controls.setupAssumption = new("LabelControl"):LabelControl({ "LEFT", controls.setupSummary, "RIGHT" }, { 8, 0, 0, 14 }, function()
 		return "^8" .. controls.setupActivity:GetSelValueByKey("description")
 	end)
-	controls.setupAssumption.shown = function() return active() ~= nil end
+	local function summaryEnd()
+		return controls.setupDetails:GetProperty("x") + 78 + controls.setupSummary:GetProperty("width")
+	end
+	controls.setupSummary.shown = function() return summaryEnd() <= config.width - 10 end
+	controls.setupAssumption.shown = function()
+		return active() ~= nil and summaryEnd() + 8 + controls.setupAssumption:GetProperty("width") <= config.width - 10
+	end
 end
 
 -- Keeps the activity dropdown in step with the active set
@@ -726,7 +738,7 @@ function M.OpenDetails(config)
 	end
 	local footerY = #rows > 0 and 260 or 44
 	controls.intro = new("LabelControl"):LabelControl(anchor, { 12, 14, 0, 16 }, not set and "Set up your build to see why."
-		or state and state.outdated and colorCodes.WARNING .. "A fresh scan would change this setup. Refresh setup to update it."
+		or state and state.outdated and colorCodes.WARNING .. "A fresh scan found changes. Use Update setup to keep your edits."
 		or #rows > 0 and "Hover a setting to see why."
 		or not (state and state.summary) and "Refresh the setup to see why."
 		or "PoB used the standard settings.")
@@ -760,12 +772,12 @@ function M.OpenDetails(config)
 		main:ClosePopup()
 	end)
 	controls.manual.shown = set ~= nil
-	controls.retry = new("ButtonControl"):ButtonControl(anchor, { 166, footerY + 32, 130, 22 }, "Refresh setup", function()
+	controls.retry = new("ButtonControl"):ButtonControl(anchor, { 166, footerY + 32, 130, 22 }, "Reset edits", function()
 		main:ClosePopup()
 		M.Select(config, config.controls.setupActivity:GetSelValueByKey("val"), true)
 	end)
-	controls.retry.tooltipText = "Rebuild; drops your manual edits."
-	controls.retry.shown = set ~= nil or config.autoSetupError == true
+	controls.retry.tooltipText = "Rebuild this setup without your edits. Your manual setup stays unchanged."
+	controls.retry.shown = set ~= nil
 	controls.close = new("ButtonControl"):ButtonControl(anchor, { 488, footerY + 32, 100, 22 }, "Done", function() main:ClosePopup() end)
 	main:OpenPopup(600, footerY + 68, "Setup details", controls, nil, nil, "close")
 end

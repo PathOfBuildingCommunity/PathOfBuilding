@@ -144,6 +144,24 @@ describe("TestConfigAuto", function()
 		assert.is_true(after > before)
 	end)
 
+	it("uses incoming blocks for charge gain independently of outgoing hits", function()
+		-- https://poedb.tw/us/Swagger
+		equip("25% chance to gain a Frenzy Charge when you Block")
+		mods("+50% Chance to Block Attack Damage")
+		local function estimate(rate)
+			local entries = auto.Detect(build, false, 4, nil, { incomingHitRate = rate, incomingAttackShare = 100 })
+			local byVar = { }
+			for _, entry in ipairs(entries) do byVar[entry.var] = entry end
+			return byVar
+		end
+		assert.is_nil(estimate(0).useFrenzyCharges)
+		local slow, fast = estimate(1), estimate(10)
+		assert.is_true(slow.useFrenzyCharges.review)
+		assert.is_true(slow.overrideFrenzyCharges.review)
+		assert.is_true(fast.useFrenzyCharges.selected)
+		assert.is_true(fast.overrideFrenzyCharges.selected)
+	end)
+
 	it("applies a recent Travel Skill condition and raises native damage", function()
 		gems("Flame Dash 20/0  1\n", 1)
 		mods("32% increased Damage if you've used a Travel Skill Recently")
@@ -196,6 +214,30 @@ describe("TestConfigAuto", function()
 		assert.are.equal("Arakaali", build.configTab.input.pantheonMajorGod)
 		assert.is_true(banditResist() > resistBefore)
 		assert.is_true(build.calcsTab.mainEnv.player.modDB:Sum("INC", { source = "Pantheon" }, "DamageTakenOverTime") < 0)
+	end)
+
+	it("keeps mapping conditions when the main skill uses an implicit rotation default", function()
+		equip("18% increased Damage if you've Killed Recently")
+		equip("Adds 10 to 20 Physical Damage", "Corsair Sword")
+		gems("Heavy Strike 20/0  1\nRuthless 20/0  1")
+		local config = build.configTab
+		local base = config.configSets[config.activeConfigSetId]
+		assert.is_truthy(scan(true, 4).ruthlessSupportMode)
+		assert.is_true(auto.BuildSetup(build, base, true).input.conditionKilledRecently)
+		assert.is_nil(base.input.ruthlessSupportMode)
+		base.input.ruthlessSupportMode = "INVALID"
+		assert.is_true(scan(true, 4).conditionKilledRecently.review)
+		assert.are.equal("INVALID", base.input.ruthlessSupportMode)
+		base.input.ruthlessSupportMode = nil
+
+		gems("Arc 20/0  1\nUnleash 20/0  1")
+		assert.is_truthy(scan(true, 4).waitForMaxSeals)
+		assert.is_true(auto.BuildSetup(build, base, true).input.conditionKilledRecently)
+
+		gems("Cold Snap 20/0  1")
+		local found = scan(true, 4)
+		assert.is_truthy(found.ColdSnapBypassCD)
+		assert.is_true(found.conditionKilledRecently.selected)
 	end)
 
 	it("keeps Cruelty at PoB's native default instead of writing an explicit zero", function()
@@ -305,6 +347,14 @@ describe("TestConfigAuto", function()
 		finally(function() calcs.perform = perform end)
 		auto.Detect(build)
 		for _, stat in ipairs(scanOnly) do assert.is_number(scanned[stat], stat) end
+		build.configTab.input.enemyIsBoss = "None"
+		build.configTab.input.enemyLevel = 1
+		build.configTab:BuildModList()
+		local entries = auto.Detect(build, true, 4, nil, { askAllAssumptions = true })
+		local review = { }
+		for _, entry in ipairs(entries) do review[entry.var] = entry.review end
+		assert.is_true(review.conditionEnemyChilled)
+		assert.is_true(review.conditionEnemyChilledEffect)
 	end)
 
 	it("gives up a stepped scan that is suspended outside its own steps, with the real cache back in place", function()
@@ -832,6 +882,12 @@ describe("TestConfigAuto", function()
 			assert.is_nil(config.input.conditionKilledRecently)
 			main:ClosePopup()
 			assert.is_truthy(summary:GetProperty("label"):find("out of date", 1, true))
+			local id = config.activeConfigSetId
+			assert.are.equal("Update setup", config.controls.autoConfigure:GetProperty("label"))
+			config.controls.autoConfigure:Click()
+			assert.are.equal(id, config.activeConfigSetId)
+			assert.is_true(config.input.conditionKilledRecently)
+			assert.is_falsy(config.autoSetupCache[config.configSets[id]].outdated)
 		end)
 
 		it("keeps manual edits to a generated set as overrides across regeneration and reload", function()
@@ -853,6 +909,10 @@ describe("TestConfigAuto", function()
 			config.controls.setupDetails:Click()
 			assert.is_false(config.autoSetupCache[config.configSets[config.activeConfigSetId]].outdated)
 			main:ClosePopup()
+			config.controls.autoConfigure:Click()
+			assert.are.equal(edited, config.input.overrideFrenzyCharges)
+			assert.is_nil(config.input.conditionKilledRecently)
+			assert.is_false(config.input.raiseSpectreEnableBuffs)
 
 			config.input.raiseSpectreEnableBuffs = true
 			config:AddUndoState()

@@ -1234,6 +1234,7 @@ function Text.Reason(entry, info, option, settings, showProposal)
 		end
 	end
 	text = text .. Text.MeasuredReason(entry)
+	if entry.policyWarning then text = text .. "\n" .. entry.policyWarning end
 	if settings.showDetails then text = text .. "\n\nCalculation details:\n" .. entry.reason end
 	return text
 end
