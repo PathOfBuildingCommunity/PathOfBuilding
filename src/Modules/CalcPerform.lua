@@ -2058,11 +2058,9 @@ function calcs.perform(env, skipEHP, stopAfterPlayerStat)
 	-- Calculate attributes and life/mana pools
 	doActorAttribsConditions(env, env.player)
 	doActorLifeMana(env.player)
-	-- Life is final for a normal player pool at this point. The overcapped
-	-- lightning-resistance mechanic recalculates the pool later, so let that
-	-- path reach its late pass before stopping. This flag is only set for the
-	-- top-level player-Life report candidate; incomplete output must not be
-	-- published through cacheData below.
+	-- The player attributes and pools are final here unless overcapped
+	-- lightning resistance recalculates the pools later. Do not publish
+	-- partial report output through cacheData.
 	if stopAfterPlayerStat == "Life" and not modDB:HasMod("FLAG", nil, "ManaIncreasedByOvercappedLightningRes") then
 		return
 	end
@@ -3956,6 +3954,9 @@ function calcs.perform(env, skipEHP, stopAfterPlayerStat)
 
 	-- Defence/offence calculations
 	calcs.defence(env, env.player)
+	if stopAfterPlayerStat == "Defence" then
+		return
+	end
 	if not skipEHP then
 		calcs.buildDefenceEstimations(env, env.player)
 		if stopAfterPlayerStat == "TotalEHP" then

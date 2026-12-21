@@ -271,6 +271,9 @@ describe("PowerBuilder calculation options", function()
 		end
 
 		runPowerBuilder(findPowerStat("Life"), { skipEHP = true, skipFullDPS = true, stopAfterPlayerStat = "Life" })
+		runPowerBuilder(findPowerStat("Mana"), { skipEHP = true, skipFullDPS = true, stopAfterPlayerStat = "Life" })
+		runPowerBuilder(findPowerStat("Armour"), { skipEHP = true, skipFullDPS = true, stopAfterPlayerStat = "Defence" })
+		runPowerBuilder(findPowerStat("FireTakenHit"), { skipEHP = false, skipFullDPS = true, stopAfterPlayerStat = "TotalEHP" })
 		runPowerBuilder(findPowerStat("FullDPS"), { skipEHP = true, skipFullDPS = false })
 		runPowerBuilder(findPowerStat("TotalEHP"), { skipEHP = false, skipFullDPS = true, stopAfterPlayerStat = "TotalEHP" })
 		runPowerBuilder(findPowerStat("MinionTotalEHP"), { skipEHP = false, skipFullDPS = true })

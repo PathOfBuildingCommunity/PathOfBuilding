@@ -88,7 +88,7 @@ end
 ---@field reportSetup table? Base modifiers scoped to a single PowerBuilder run.
 ---@field skipEHP boolean? Skip effective hit pool and maximum hit estimations.
 ---@field skipFullDPS boolean? Skip the Full DPS roll-up.
----@field stopAfterPlayerStat 'Life'|'TotalEHP'|nil Return once the requested player stat is final.
+---@field stopAfterPlayerStat 'Life'|'Defence'|'TotalEHP'|nil Last player calculation needed for a power metric.
 
 local function independentPlayerSkill(skill)
 	return not (skill.minion or skill.triggeredBy or isTriggered(skill) or skill.activeEffect.grantedEffect.fromItem)
@@ -118,6 +118,13 @@ function calcs.getMiscCalculator(build)
 		env.triggerSourceCache = { }
 		-- Nested skill and Full DPS calculations need the complete output.
 		local stopAfter = not calculateFullDPS and options and options.stopAfterPlayerStat
+		if stopAfter then
+			-- These mirages replace the whole player output after defence.
+			local name = env.player.mainSkill.activeEffect.grantedEffect.name
+			if name == "Reflection" or name == "Tawhoa's Chosen" then
+				stopAfter = nil
+			end
+		end
 		-- With no selected groups the Full DPS column reads CombinedDPS.
 		-- Only a private, source-independent report may reuse this scalar.
 		local fallback = useFullDPS and not usedFullDPS and options and options.reportSetup

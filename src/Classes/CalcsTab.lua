@@ -15,6 +15,18 @@ local FULL_POWER_REPORT_GC_PAUSE = 220
 local powerReportCollectorPrimed = setmetatable({ }, { __mode = "k" })
 local hitDPS = { stat = "TotalDPS" }
 
+-- The Life checkpoint also finalises Mana and the player attributes.
+-- Leech and minion stats still need the offence or minion pass.
+local playerStatCheckpoints = {
+	Life = "Life", Mana = "Life", Str = "Life", Dex = "Life", Int = "Life", TotalAttr = "Life",
+	Armour = "Defence", Evasion = "Defence", EnergyShield = "Defence", EnergyShieldRecoveryCap = "Defence",
+	LifeRegen = "Defence", ManaRegen = "Defence", EnergyShieldRegen = "Defence", Ward = "Defence",
+	BlockChance = "Defence", SpellBlockChance = "Defence", SpellSuppressionChance = "Defence",
+	EffectiveMovementSpeedMod = "Defence", LightRadiusMod = "Defence",
+	TotalEHP = "TotalEHP", SecondMinimalMaximumHitTaken = "TotalEHP", PhysicalTakenHit = "TotalEHP",
+	LightningTakenHit = "TotalEHP", ColdTakenHit = "TotalEHP", FireTakenHit = "TotalEHP", ChaosTakenHit = "TotalEHP",
+}
+
 local buffModeDropList = {
 	{ label = "Unbuffed", buffMode = "UNBUFFED" },
 	{ label = "Buffed", buffMode = "BUFFED" },
@@ -604,7 +616,7 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration, list, re
 	local calcOptions = {
 		skipEHP = not (self.powerStat and self.powerStat.requiresEHP),
 		skipFullDPS = not useFullDPS,
-		stopAfterPlayerStat = (stat == "Life" or stat == "TotalEHP") and stat or nil,
+		stopAfterPlayerStat = playerStatCheckpoints[stat],
 	}
 	local calcFunc, calcBase = self:GetMiscCalculator()
 	local metrics
