@@ -71,6 +71,29 @@ local function defaultComparer(env, uuid, source, triggerRate)
 	return (not source and cachedSpeed) or (cachedSpeed and cachedSpeed > (triggerRate or 0))
 end
 
+-- A cached calculator environment may already belong to another passive
+-- or the next Full DPS skill. Share only the raw cost within this override.
+local function getManaforgedCost(env, skill, sourceCache)
+	local uuid = cacheSkillUUID(skill, env)
+	if env.mode ~= "CALCULATOR" then
+		if not GlobalCache.cachedData[env.mode][uuid] then
+			calcs.buildActiveSkill(env, env.mode, skill, uuid, { uuid })
+		end
+		return GlobalCache.cachedData[env.mode][uuid].Env.player.output.ManaCostRaw or 0
+	end
+	local costs = sourceCache and sourceCache.manaforgedCosts
+	if costs and costs[uuid] then
+		return costs[uuid]
+	end
+	local output = calcs.buildActiveSkill(env, env.mode, skill, uuid, { uuid, costsOnly = true })
+	local cost = output.ManaCostRaw or 0
+	if sourceCache then
+		sourceCache.manaforgedCosts = costs or { }
+		sourceCache.manaforgedCosts[uuid] = cost
+	end
+	return cost
+end
+
 -- Identify the trigger action skill for trigger conditions, take highest Attack Per Second
 -- sourceCache holds this override's complete candidate calculations and rejected cost probes
 local function findTriggerSkill(env, skill, source, triggerRate, comparer, minimumCost, sourceCache)
@@ -539,14 +562,7 @@ local function defaultTriggerHandler(env, config)
 
 			-- Handling for mana spending rate for Manaforged Arrows Support
 			if actor.mainSkill.skillData.triggeredByManaforged and trigRate > 0 then
-				local triggeredUUID = cacheSkillUUID(actor.mainSkill, env)
-				if env.queryObserver and env.mode == "CALCULATOR" and GlobalCache.cachedData[env.mode][triggeredUUID] then
-					env.queryObserver.unsafe = "cached calculation"
-				end
-				if not GlobalCache.cachedData[env.mode][triggeredUUID] then
-					calcs.buildActiveSkill(env, env.mode, actor.mainSkill, triggeredUUID, {triggeredUUID})
-				end
-				local triggeredManaCost = GlobalCache.cachedData[env.mode][triggeredUUID].Env.player.output.ManaCostRaw or 0
+				local triggeredManaCost = getManaforgedCost(env, actor.mainSkill, sourceCache)
 				if triggeredManaCost > 0 then
 					local manaSpentThreshold = triggeredManaCost * actor.mainSkill.skillData.ManaForgedArrowsPercentThreshold
 					local sourceManaCost = GlobalCache.cachedData[env.mode][uuid].Env.player.output.ManaCostRaw or 0
