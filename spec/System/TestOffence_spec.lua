@@ -53,11 +53,11 @@ describe("TestOffence", function()
 
 	it("counts additional mine detonations without changing the throwing rate", function()
 		for _, case in ipairs({
-			{ group = "Fireball 20/0  1\nBlastchain Mine 20/0  1", mod = "Mines can be Detonated an additional time", mult = 2 },
-			{ group = "Fireball 20/0  1\nBlastchain Mine 20/0  1", mod = "Mines have a 15% chance to be Detonated an Additional Time", mult = 1.15 },
+			{ group = "Fireball 20/0  1\nBlastchain Mine 20/0  1", mod = "Mines can be Detonated an additional time", mult = 1 },
+			{ group = "Fireball 20/0  1\nBlastchain Mine 20/0  1", mod = "Mines have a 15% chance to be Detonated an Additional Time", used = 50, mult = 1.075 },
 			-- A cooldown only limits throwing, so the extra detonation still counts
-			{ group = "Frost Bomb 20/0  1\nBlastchain Mine 20/0  1", mod = "Mines can be Detonated an additional time", mult = 2 },
-			{ group = "Fireball 20/0  1", mod = "Mines can be Detonated an additional time", mult = 1 },
+			{ group = "Frost Bomb 20/0  1\nBlastchain Mine 20/0  1", mod = "Mines can be Detonated an additional time", used = 100, mult = 2 },
+			{ group = "Fireball 20/0  1", mod = "Mines can be Detonated an additional time", used = 100 },
 		}) do
 			newBuild()
 			build.skillsTab:PasteSocketGroup(case.group)
@@ -66,16 +66,13 @@ describe("TestOffence", function()
 			local baseSpeed, baseDPS = base.Speed, base.TotalDPS
 
 			build.configTab.input.customMods = case.mod
+			build.configTab.input.mineExtraDetonationPercent = case.used
 			build.configTab:BuildModList()
 			runCallback("OnFrame")
 			local output = build.calcsTab.mainOutput
 			assert.near(baseSpeed, output.Speed, 0.000001)
-			assertNearRelative(baseDPS * case.mult, output.TotalDPS, 0.000001, case.group .. " with " .. case.mod)
-			if case.mult == 1 then
-				assert.is_nil(output.MineDetonations)
-			else
-				assert.near(case.mult, output.MineDetonations, 0.000001)
-			end
+			assertNearRelative(baseDPS * (case.mult or 1), output.TotalDPS, 0.000001, case.group .. " with " .. case.mod)
+			assert.are.equal(case.mult, output.MineDetonations)
 		end
 	end)
 

@@ -4499,6 +4499,7 @@ local specialModList = {
 	["skills which throw traps throw up to (%d+) additional traps?"] = function(num) return { mod("TrapThrowCount", "BASE", tonumber(num)) } end,
 	-- Additional mine detonation
 	["mines can be detonated an additional time"] = { mod("MineAdditionalDetonations", "BASE", 1) },
+	["mines can be detonated (%d+) additional times?"] = function(num) return { mod("MineAdditionalDetonations", "BASE", tonumber(num)) } end,
 	["mines have a (%d+)%% chance to be detonated an additional time"] = function(num) return { mod("MineAdditionalDetonations", "BASE", num / 100) } end,
 	-- Totems
 	["can have up to (%d+) additional totems? summoned at a time"] = function(num) return { mod("ActiveTotemLimit", "BASE", num) } end,
