@@ -20,6 +20,15 @@ local JEWEL_RADIUS_TINT_COMPARE_ONLY = { 0, 1, 0, 0.7 }
 
 local gemTooltip = require("Classes.GemTooltip")
 
+local function heatMapIntensity(value, maximum)
+	-- The first frames, or a stat with no improvements, have no scale yet.
+	if maximum > 0 and maximum < math.huge then
+		return (m_max(value or 0, 0) / maximum * 1.5) ^ 0.5
+	end
+	-- An increase from zero DPS can give an infinite relative score.
+	return maximum == math.huge and value == maximum and 1.5 ^ 0.5 or 0
+end
+
 local function isAbyssConquered(node)
 	local conqueror = node and node.conqueredBy and node.conqueredBy.conqueror
 	return conqueror and conqueror.type and conqueror.type:match("^abyss_")
@@ -951,8 +960,7 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 			if not isAlloc and node.type ~= "ClassStart" and node.type ~= "AscendClassStart" then
 				if self.heatMapStat and self.heatMapStat.stat then
 					-- Calculate color based on a single stat
-					local stat = m_max(node.power.singleStat or 0, 0)
-					local statCol = (stat / build.calcsTab.powerMax.singleStat * 1.5) ^ 0.5
+					local statCol = heatMapIntensity(node.power.singleStat, build.calcsTab.powerMax.singleStat)
 					if main.nodePowerTheme == "RED/BLUE" then
 						SetDrawColor(statCol, 0, 0)
 					elseif main.nodePowerTheme == "RED/GREEN" then
@@ -962,10 +970,8 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 					end
 				else
 					-- Calculate color based on DPS and defensive powers
-					local offence = m_max(node.power.offence or 0, 0)
-					local defence = m_max(node.power.defence or 0, 0)
-					local dpsCol = (offence / build.calcsTab.powerMax.offence * 1.5) ^ 0.5
-					local defCol = (defence / build.calcsTab.powerMax.defence * 1.5) ^ 0.5
+					local dpsCol = heatMapIntensity(node.power.offence, build.calcsTab.powerMax.offence)
+					local defCol = heatMapIntensity(node.power.defence, build.calcsTab.powerMax.defence)
 					local mixCol = (m_max(dpsCol - 0.5, 0) + m_max(defCol - 0.5, 0)) / 2
 					if main.nodePowerTheme == "RED/BLUE" then
 						SetDrawColor(dpsCol, mixCol, defCol)
