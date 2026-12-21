@@ -293,7 +293,7 @@ describe("Power report scalar precalculation", function()
 			snapshot.nodes[id] = copyTable(node.power)
 		end
 		for id, node in pairs(build.spec.tree.clusterNodeMap) do
-			snapshot.clusters[id] = copyTable(node.power)
+			snapshot.clusters[id] = tab.clusterPower[node]
 		end
 		return snapshot
 	end
@@ -504,6 +504,17 @@ describe("On-demand Full DPS power reports", function()
 		local clusters = copyTable(list.list)
 		assert.is_true(#clusters > #scores)
 
+		-- Compare builds share tree templates, but never their scores.
+		local other = new("CompareEntry"):CompareEntry(build:SaveDB("code"), "Other")
+		other.calcsTab.powerStat = findPowerStat("Life")
+		other.calcsTab.nodePowerMaxDepth = 1
+		other.calcsTab:PowerBuilder()
+		filter.selFunc(1)
+		finishReport(tab)
+		filter.selFunc(2)
+		finishReport(tab)
+		assert.same(clusters, list.list)
+
 		tab.fullDPSPowerCache = nil
 		tab.powerMax = nil
 		tab:PowerBuilder()
@@ -571,14 +582,12 @@ describe("Power report cluster calculations", function()
 		build.treeTab.viewer.showHeatMap = false
 	end)
 
-	it("skips cluster calculations for Offence/Defence while initializing power tables", function()
+	it("skips cluster calculations for Offence/Defence", function()
 		calcsTab.powerStat = data.powerStatList[1]
 		calcsTab:PowerBuilder()
 		assert.are.equal(0, clusterCalls)
 		assert.is_not_nil(next(clusterNodes))
-		for node in pairs(clusterNodes) do
-			assert.same({ }, node.power)
-		end
+		assert.same({ }, calcsTab.clusterPower)
 	end)
 
 	it("clears Hit DPS cluster values in Offence/Defence and restores them on returning", function()
@@ -587,9 +596,9 @@ describe("Power report cluster calculations", function()
 		assert.is_true(clusterCalls > 0)
 		local initialPowers = { }
 		for node in pairs(clusterNodes) do
-			initialPowers[node] = copyTable(node.power)
+			initialPowers[node] = calcsTab.clusterPower[node]
 			if not node.alloc and node.modKey ~= "" and not calcsTab.mainEnv.grantedPassives[node.id] then
-				assert.is_number(node.power.singleStat)
+				assert.is_number(calcsTab.clusterPower[node])
 			end
 		end
 
@@ -597,15 +606,13 @@ describe("Power report cluster calculations", function()
 		calcsTab.powerStat = data.powerStatList[1]
 		calcsTab:PowerBuilder()
 		assert.are.equal(0, clusterCalls)
-		for node in pairs(clusterNodes) do
-			assert.same({ }, node.power)
-		end
+		assert.same({ }, calcsTab.clusterPower)
 
 		calcsTab.powerStat = hitDPS
 		calcsTab:PowerBuilder()
 		assert.are.equal(0, clusterCalls)
 		for node in pairs(clusterNodes) do
-			assert.same(initialPowers[node], node.power)
+			assert.equals(initialPowers[node], calcsTab.clusterPower[node])
 		end
 	end)
 
@@ -752,7 +759,7 @@ Passive Skills in Radius also grant +5 to maximum Life
 		local effectNode = { id = mastery.id, type = mastery.type, name = mastery.name, sd = effect.sd }
 		build.spec.tree:ProcessStats(effectNode)
 		assert(effectNode.modKey == cluster.modKey, "The mastery and notable must have identical modifiers")
-		assert(cluster.power.singleStat == 0, "Low Tolerance must not grant a mastery damage bonus")
+		assert(tab.clusterPower[cluster] == 0, "Low Tolerance must not grant a mastery damage bonus")
 		assert(mastery.power.masteryEffects[effect.id].singleStat > 0, "Allocating a new mastery type must grant the damage bonus")
 	end)
 
@@ -817,7 +824,7 @@ describe("Power report relevance", function()
 		local function snapshot()
 			local result = { nodes = { }, clusters = { }, maximum = copyTable(tab.powerMax) }
 			for id, node in pairs(build.spec.nodes) do result.nodes[id] = copyTable(node.power) end
-			for id, node in pairs(build.spec.tree.clusterNodeMap) do result.clusters[id] = copyTable(node.power) end
+			for id, node in pairs(build.spec.tree.clusterNodeMap) do result.clusters[id] = tab.clusterPower[node] end
 			return result
 		end
 		tab:PowerBuilder(true)

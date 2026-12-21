@@ -461,6 +461,7 @@ function CalcsTabClass:BuildOutput()
 	-- even when an individual node happens to have the same modifiers.
 	self.powerMetricCache = nil
 	self.fullDPSPowerCache = nil
+	self.clusterPower = nil
 	self.reusePowerScores = nil
 	self.powerBuildFlag = true
 	self.powerBuilder = nil
@@ -846,12 +847,15 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration, list, re
 	end
 	distanceMap = nil
 	table.sort(distanceList, function(a, b) return a[1] < b[1] end)
-	for _, node in pairs(self.build.spec.tree.clusterNodeMap) do
-		if not reuse then
-			node.power = wipeTable(node.power)
-		end
-		if clusters and not node.alloc and node.modKey ~= "" and not self.mainEnv.grantedPassives[node.id] then
-			total = total + 1
+	-- Cluster templates belong to the shared passive tree. A comparison
+	-- build can calculate a different metric while this report is suspended.
+	local clusterPower = reuse and self.clusterPower or { }
+	self.clusterPower = clusterPower
+	if clusters then
+		for _, node in pairs(self.build.spec.tree.clusterNodeMap) do
+			if not node.alloc and node.modKey ~= "" and not self.mainEnv.grantedPassives[node.id] then
+				total = total + 1
+			end
 		end
 	end
 	-- Clear stale scores before the first yield. A view change can now keep
@@ -941,7 +945,7 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration, list, re
 				return
 			end
 			if not node.alloc and node.modKey ~= "" and not self.mainEnv.grantedPassives[node.id] then
-				node.power.singleStat = node.power.singleStat or singleNodePower(node)
+				clusterPower[node] = clusterPower[node] or singleNodePower(node)
 				nodeIndex = nodeIndex + 1
 				yieldForPowerBudget()
 			end

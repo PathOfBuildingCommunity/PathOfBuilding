@@ -1223,9 +1223,10 @@ function TreeTabClass:BuildPowerReportList(currentStat, list)
 	end
 
 	if not list or list.showClusters then
+		local clusterPower = self.build.calcsTab.clusterPower or { }
 		for _, node in pairs(self.build.spec.tree.clusterNodeMap) do
-			if not node.alloc and node.power and (node.power.singleStat or 0) > 0 then
-				local nodePower = node.power.singleStat * powerMultiplier
+			if not node.alloc and (clusterPower[node] or 0) > 0 then
+				local nodePower = clusterPower[node] * powerMultiplier
 				addReportEntry(node, node.dn, nodePower, 0, "Cluster", node.alloc, "--")
 			end
 		end
