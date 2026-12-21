@@ -35,7 +35,11 @@ describe("Incremental skill preparation", function()
 		assert.are_not.equal(skill.effectList[2].isSupporting, second.effectList[2].isSupporting)
 		assert.are_not.equal(skill.skillModList, second.skillModList)
 		assert.are_not.equal(skill.actor, second.actor)
-		assert.are_not.equal(effect.gemPropertyInfo, second.activeEffect.gemPropertyInfo)
+		-- The report applies gem levels without building tooltip sources.
+		local ordinary = prepare().player.mainSkill.activeEffect
+		assert.are.equal(ordinary.level, effect.level)
+		assert.is_not_nil(ordinary.gemPropertyInfo)
+		assert.is_nil(effect.gemPropertyInfo)
 		local key, value = next(stats)
 		calcs.mergeSkillInstanceMods(first, calcs.newModList(first), effect, { { key = key, value = 100 } }, prep.stats)
 		assert.are.equal(value, stats[key])

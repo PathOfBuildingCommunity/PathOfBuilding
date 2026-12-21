@@ -4114,21 +4114,20 @@ function calcs.perform(env, skipEHP, stopAfterPlayerStat)
 		return
 	end
 
-	if env.player.mainSkill then
+	if not env.reportCache and env.player.mainSkill then
 		local mainSkill = env.player.mainSkill
 		if mainSkill.activeEffect and mainSkill.activeEffect.srcInstance then
 
 			-- calculate Gem Level of MainSkill
 			if mainSkill.activeEffect.level then
-				local baseLevel = mainSkill.skillModList:Sum("BASE", mainSkill.skillCfg, "GemLevel")
-				local totalItemLevel = mainSkill.skillModList:Sum("BASE", mainSkill.skillCfg, "GemItemLevel")
-				local totalGlobalLevel = mainSkill.skillModList:Sum("BASE", mainSkill.skillCfg, "GemGlobalLevel")
-				local totalSupportLevel = mainSkill.skillModList:Sum("BASE", mainSkill.skillCfg, "GemSupportLevel")
-
 				output.GemHasLevel = true
 				output.GemLevel = mainSkill.activeEffect.level
 
 				if env.player.breakdown then
+					local baseLevel = mainSkill.skillModList:Sum("BASE", mainSkill.skillCfg, "GemLevel")
+					local totalItemLevel = mainSkill.skillModList:Sum("BASE", mainSkill.skillCfg, "GemItemLevel")
+					local totalGlobalLevel = mainSkill.skillModList:Sum("BASE", mainSkill.skillCfg, "GemGlobalLevel")
+					local totalSupportLevel = mainSkill.skillModList:Sum("BASE", mainSkill.skillCfg, "GemSupportLevel")
 					env.player.breakdown.GemLevel = {}
 					t_insert(env.player.breakdown.GemLevel, s_format("%d ^8(level from gem)", baseLevel))
 					for _, source in ipairs({ { totalItemLevel, "items" }, { totalGlobalLevel, "global modifiers" }, { totalSupportLevel, "support" } }) do

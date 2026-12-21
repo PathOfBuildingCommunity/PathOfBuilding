@@ -605,30 +605,35 @@ function calcs.buildActiveSkillModList(env, activeSkill, statsCache)
 		end
 	end
 
-	-- Apply gem/quality modifiers from support gems
-	skillModList:NewMod("GemLevel", "BASE", activeSkill.activeEffect.srcInstance and activeSkill.activeEffect.srcInstance.level or activeSkill.activeEffect.level, "Max Level")
-	skillModList:NewMod("GemQuality", "BASE", activeSkill.activeEffect.srcInstance and activeSkill.activeEffect.srcInstance.quality or activeSkill.activeEffect.quality, "Max Quality")
-	-- matching socket bonus
-	if (activeSkill.activeEffect.socketQuality or 0) > 0 then
-		skillModList:NewMod("GemSocketQuality", "BASE", activeSkill.activeEffect.socketQuality, "Socket Quality")
+	-- These source modifiers feed the gem breakdown only. Reports still
+	-- need the actual level and quality, including support bonuses below.
+	if not env.reportCache then
+		skillModList:NewMod("GemLevel", "BASE", activeSkill.activeEffect.srcInstance and activeSkill.activeEffect.srcInstance.level or activeSkill.activeEffect.level, "Max Level")
+		skillModList:NewMod("GemQuality", "BASE", activeSkill.activeEffect.srcInstance and activeSkill.activeEffect.srcInstance.quality or activeSkill.activeEffect.quality, "Max Quality")
+		if (activeSkill.activeEffect.socketQuality or 0) > 0 then
+			skillModList:NewMod("GemSocketQuality", "BASE", activeSkill.activeEffect.socketQuality, "Socket Quality")
+		end
 	end
 	for _, supportProperty in ipairs(skillModList:Tabulate("LIST", activeSkill.skillCfg, "SupportedGemProperty")) do
 		local value = supportProperty.value
 		if value.keyword == "grants_active_skill" and activeSkill.activeEffect.gemData and not activeSkill.activeEffect.gemData.tags.support  then
-			-- Save level and quality increases for use in tooltips
-			if value.key == "quality" then
-				activeEffect.supportQuality = (activeEffect.supportQuality or 0) + value.value
-			elseif value.key == "level" then
-				activeEffect.supportLevel = (activeEffect.supportLevel or 0) + value.value
-			end
 			activeEffect[value.key] = activeEffect[value.key] + value.value
-			skillModList:NewMod("GemSupport".. value.key:gsub("^%l", string.upper), "BASE", value.value, supportProperty.mod.source, #supportProperty.mod > 0 and supportProperty.mod[1] or nil)
+			if not env.reportCache then
+				if value.key == "quality" then
+					activeEffect.supportQuality = (activeEffect.supportQuality or 0) + value.value
+				elseif value.key == "level" then
+					activeEffect.supportLevel = (activeEffect.supportLevel or 0) + value.value
+				end
+				skillModList:NewMod("GemSupport".. value.key:gsub("^%l", string.upper), "BASE", value.value, supportProperty.mod.source, #supportProperty.mod > 0 and supportProperty.mod[1] or nil)
+			end
 		end
 	end
 
-	for _, gemProperty  in ipairs((activeSkill.activeEffect.gemPropertyInfo or {})) do
-		local value =  gemProperty.value
-		skillModList:NewMod("Gem" .. gemProperty.sourceType .. value.key:gsub("^%l", string.upper), "BASE", value.value, gemProperty.mod.source, #gemProperty.mod > 0 and gemProperty.mod[1] or nil)
+	if activeEffect.gemPropertyInfo then
+		for _, gemProperty in ipairs(activeEffect.gemPropertyInfo) do
+			local value = gemProperty.value
+			skillModList:NewMod("Gem" .. gemProperty.sourceType .. value.key:gsub("^%l", string.upper), "BASE", value.value, gemProperty.mod.source, #gemProperty.mod > 0 and gemProperty.mod[1] or nil)
+		end
 	end
 
 	-- Add active gem modifiers

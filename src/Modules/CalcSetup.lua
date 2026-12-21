@@ -620,7 +620,7 @@ local function matchesGem(gem, keyword, matches)
 	return match
 end
 
-local function applyGemMods(effect, modList, matches)
+local function applyGemMods(effect, modList, matches, trackSources)
 	for _, mod in ipairs(modList) do
 		local match = true
 		local value = mod.value
@@ -635,21 +635,23 @@ local function applyGemMods(effect, modList, matches)
 			match = false
 		end
 		if match then
-			local sourceType = "Global"
-			for _, tag in ipairs(mod.mod) do
-				if tag.type == "SocketedIn" then
-					sourceType = "Item"
-					break
-				end
-			end
-			-- Keep separate totals for the gem tooltip and source categories for Calcs.
-			if value.key == "level" or value.key == "quality" then
-				local property = sourceType:lower() .. value.key:gsub("^%l", string.upper)
-				effect[property] = (effect[property] or 0) + value.value
-			end
 			effect[value.key] = (effect[value.key] or 0) + value.value
-			effect.gemPropertyInfo = effect.gemPropertyInfo or {}
-			t_insert(effect.gemPropertyInfo, { mod = mod.mod, value = value, sourceType = sourceType })
+			if trackSources then
+				local sourceType = "Global"
+				for _, tag in ipairs(mod.mod) do
+					if tag.type == "SocketedIn" then
+						sourceType = "Item"
+						break
+					end
+				end
+				-- Keep separate totals for the gem tooltip and source categories for Calcs.
+				if value.key == "level" or value.key == "quality" then
+					local property = sourceType:lower() .. value.key:gsub("^%l", string.upper)
+					effect[property] = (effect[property] or 0) + value.value
+				end
+				effect.gemPropertyInfo = effect.gemPropertyInfo or {}
+				t_insert(effect.gemPropertyInfo, { mod = mod.mod, value = value, sourceType = sourceType })
+			end
 		end
 	end
 end
@@ -679,7 +681,7 @@ local function applySocketedGemMods(env, effect, groupCfg, gemIndex, processedSo
 		end
 	end
 	local properties = socket and not slotProperties and env.modDB:Tabulate("LIST", cfg, "GemProperty") or groupCfg.propertyModList
-	applyGemMods(effect, properties, matches)
+	applyGemMods(effect, properties, matches, not env.reportCache)
 	if env.requirementsTableGems then
 		gemInstance.reqOverride = effect.req
 	end
