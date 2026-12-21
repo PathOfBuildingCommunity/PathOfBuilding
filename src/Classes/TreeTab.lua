@@ -205,9 +205,7 @@ function TreeTabClass:TreeTab(build)
 			if self.build.calcsTab.powerBuilder then
 				self:RefreshPowerReport()
 			end
-			if ToastNotification:Exists(self.powerBuilderToastId) then
-				ToastNotification:Remove(self.powerBuilderToastId)
-			end
+			self:ClearPowerProgress(true)
 		end
 	end)
 
@@ -317,11 +315,7 @@ function TreeTabClass:TreeTab(build)
 			self.powerReportRevision = self.build.outputRevision
 		end
 
-		if self.powerBuilderToastId then
-			ToastNotification:ClearDismissed(self.powerBuilderToastId)
-			ToastNotification:Remove(self.powerBuilderToastId)
-			self.powerBuilderToastId = nil
-		end
+		self:ClearPowerProgress()
 	end
 
 	self.controls.specConvertText = new("LabelControl"):LabelControl({ "BOTTOMLEFT", self.controls.specSelect, "TOPLEFT" }, { 0, -14, 0, 16 }, "^7This is an older tree version, which may not be fully compatible with the current game version.")
@@ -1097,10 +1091,13 @@ function TreeTabClass:SetPowerCalc(powerStat, keepReport)
 		self.controls.powerReportList:SetReport(powerStat, nil, nil, not (powerStat and powerStat.requiresFullDPS))
 		self.powerReportRevision = nil
 	end
-	-- Remove old toast and clear dismissed state so toast can show for new power report
+	self:ClearPowerProgress(true)
+end
+
+function TreeTabClass:ClearPowerProgress(immediate)
 	if self.powerBuilderToastId then
 		ToastNotification:ClearDismissed(self.powerBuilderToastId)
-		ToastNotification:Remove(self.powerBuilderToastId, true)
+		ToastNotification:Remove(self.powerBuilderToastId, immediate)
 		self.powerBuilderToastId = nil
 	end
 end

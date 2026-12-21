@@ -218,7 +218,12 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 					self.dragX, self.dragY = cursorX, cursorY
 				end
 			elseif event.key == "p" then
-				self.showHeatMap = not self.showHeatMap
+				if build.treeTab and build.treeTab.viewer == self then
+					-- The main tree also owns a report and a running calculation.
+					build.treeTab.controls.treeHeatMap.changeFunc(not self.showHeatMap)
+				else
+					self.showHeatMap = not self.showHeatMap
+				end
 			elseif event.key == "d" and IsKeyDown("CTRL") then
 				self.showStatDifferences = not self.showStatDifferences
 			elseif event.key == "c" and IsKeyDown("CTRL") and self.hoverNode and self.hoverNode.type ~= "Socket" then
