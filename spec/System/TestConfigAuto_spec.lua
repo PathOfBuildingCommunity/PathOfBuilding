@@ -378,6 +378,13 @@ describe("TestConfigAuto", function()
 		for _, entry in ipairs(entries) do review[entry.var] = entry.review end
 		assert.is_true(review.conditionEnemyChilled)
 		assert.is_true(review.conditionEnemyChilledEffect)
+		local base = build.configTab.configSets[build.configTab.activeConfigSetId]
+		local draft = auto.BuildSetup(build, base, true)
+		assert.is_number(draft.input.conditionEnemyChilledEffect)
+		draft.input.conditionEnemyChilled = false
+		draft.autoOverrides = { conditionEnemyChilled = false }
+		local updated = auto.BuildSetup(build, base, true, nil, draft)
+		assert.is_nil(updated.input.conditionEnemyChilledEffect)
 	end)
 
 	it("gives up a stepped scan that is suspended outside its own steps, with the real cache back in place", function()

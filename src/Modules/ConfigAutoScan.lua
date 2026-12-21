@@ -1622,7 +1622,8 @@ local function startingSetup(base, settings)
 	end
 	return draft
 end
-local function approveSetup(entries, base, edits, plan, baseline)
+local function approveSetup(entries, base, editedSet, plan, baseline)
+	local edits = editedSet and editedSet.autoOverrides or { }
 	for _, entry in ipairs(entries) do
 		local var = entry.var
 		if not entry.unresolved and not entry.numeric then
@@ -1653,12 +1654,17 @@ local function approveSetup(entries, base, edits, plan, baseline)
 		end
 		if entry.assumption and entry.settings and entry.settings.askAllAssumptions then
 			entry.selected = false
-		elseif structural[var] and edits[var] ~= nil then
+		elseif edits[var] ~= nil and (structural[var] or entry.value == true and not editedSet.input[var]) then
 			entry.selected = false
 		elseif plan and structural[var] then
 			local projected = plan[var]
 			if projected == nil then projected = baseline[var] end
 			if (entry.useDefault and DEFAULT or entry.value) ~= projected then entry.selected = false end
+		end
+		-- An edit disabling Shock or charges also rules out generating a new
+		-- magnitude or count. Explicit edits to either field are kept separately.
+		for _, parent in ipairs(entry.requires or { }) do
+			if edits[parent] ~= nil and not enabledDependency(editedSet.input[parent]) then entry.selected = false end
 		end
 	end
 end
@@ -1715,7 +1721,7 @@ function M.BuildSetup(build, base, mapping, settings, editedSet)
 	config.varControls = silentControls(build.configTab, draft.placeholder)
 	local seconds = policy.recentWindow
 	local entries, report = M.Detect(isolated, mapping, seconds, nil, settings)
-	approveSetup(entries, base, edits)
+	approveSetup(entries, base, editedSet)
 	local plan = { }
 	for _, entry in ipairs(entries) do
 		if structural[entry.var] and entry.selected then
@@ -1725,7 +1731,7 @@ function M.BuildSetup(build, base, mapping, settings, editedSet)
 	end
 	if next(plan) then
 		entries, report = M.Detect(isolated, mapping, seconds, plan, settings)
-		approveSetup(entries, base, edits, plan, draft.input)
+		approveSetup(entries, base, editedSet, plan, draft.input)
 	end
 	local applied = { }
 	applySelected(config, entries, applied)

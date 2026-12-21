@@ -768,7 +768,13 @@ function M.OpenDetails(config)
 			row.reason = "Saved as " .. value .. ". A fresh scan suggests " .. row.value .. ".\n" .. row.reason
 			row.value, row.status = value, "Outdated"
 		end
-		if optionsByName[row.var].type == "check" and not set.input[row.var] then
+		local option = optionsByName[row.var]
+		local parent = option.ifOption
+		if type(parent) == "string" and overrides[parent] ~= nil and not set.input[parent] then
+			row.reason = "This value is inactive because you turned off the required setting.\n" .. row.reason
+			if row.status ~= "Edited" then row.status = "Inactive" end
+		end
+		if option.type == "check" and not set.input[row.var] then
 			local calculated = scanner.CalculatedEffect(config.build, row.var)
 			if calculated and row.status == "Left out" then
 				row.value, row.status = "Active", "Calculated"
