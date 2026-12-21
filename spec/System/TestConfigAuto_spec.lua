@@ -364,6 +364,137 @@ describe("TestConfigAuto", function()
 			_G.GetTime, auto.BuildSetup, common.xml.SaveXMLFile = saved.getTime, saved.buildSetup, saved.saveXML
 		end)
 
+		it("asks about Fortify Support on a secondary attack without assuming uptime", function()
+			equip("10% increased Physical Damage", "Rusted Sword")
+			gems("Leap Slam 20/0  1\nFortify 20/0  1\n", 1)
+			local config = build.configTab
+			config.input.buffFortification = true
+			recalc()
+			local entry = assert(scan().buffFortification, "missing Fortify question")
+			assert.is_true(entry.review)
+			assert.is_false(entry.selected)
+			assert.is_truthy(entry.reason:find("Leap Slam", 1, true))
+			local manual = config.input
+			setup(1)
+			assert.is_true(manual.buffFortification)
+			assert.is_falsy(config.input.buffFortification)
+			applyVars({ "buffFortification" })
+			assert.is_true(config.input.buffFortification)
+		end)
+
+		it("ignores an incompatible or disabled Fortify and an already derived buff", function()
+			gems("Fireball 20/0  1\nFortify 20/0  1\n")
+			assert.is_nil(scan().buffFortification)
+			equip("10% increased Physical Damage", "Rusted Sword")
+			gems("Cleave 20/0  1\nFortify 20/0  1\n")
+			local group = build.skillsTab.socketGroupList[build.mainSocketGroup]
+			group.gemList[2].enabled = false
+			recalc()
+			assert.is_nil(scan().buffFortification)
+			group.gemList[2].enabled = true
+			recalc()
+			assert.is_truthy(scan().buffFortification)
+			mods("You have your maximum Fortification")
+			assert.is_nil(scan().buffFortification)
+		end)
+
+		it("distinguishes an enabled manual checkbox from the generated value in Details", function()
+			local config = build.configTab
+			config.input.buffFortification = true
+			recalc()
+			local _, _, report = scan()
+			for _, row in ipairs(report) do
+				if row.var == "buffFortification" then
+					assert.is_falsy(row.reason:find("left unchanged", 1, true))
+				end
+			end
+			setup(1)
+			config.controls.setupDetails:Click()
+			local rows = { }
+			for _, row in ipairs(main.popups[1].controls.list.list) do rows[row.var] = row end
+			local reason = rows.buffFortification.reason
+			assert.is_truthy(reason:find("enabled in the manual set", 1, true))
+			assert.is_truthy(reason:find("disabled in the generated set", 1, true))
+		end)
+
+		it("asks once before regenerating saved setups with different local preferences", function()
+			ring(killMods)
+			local config = setup(1)
+			setup(2)
+			local xml = build:SaveDB("code")
+			main.autoConfigureSettings.regularKillRate = 0
+			loadBuildFromXML(xml, "Different mapping preferences")
+			config = build.configTab
+			draw()
+			assert.is_nil(main.popups[1])
+			assert.is_true(config.input.conditionKilledRecently)
+			ring(killMods .. "\n+10 to maximum Life")
+			assert.is_true(config.input.conditionKilledRecently)
+			main.popups[1].controls.useMine:Click()
+			draw()
+			assert.is_falsy(config.input.conditionKilledRecently)
+			config.controls.setupActivity:SetSel(1)
+			draw()
+			assert.is_nil(main.popups[1])
+			assert.are.equal("boss", ui.Active(config).autoActivity)
+		end)
+
+		it("can keep the saved preferences across edits without changing local options", function()
+			ring(killMods)
+			local config = setup(2)
+			local xml = build:SaveDB("code")
+			main.autoConfigureSettings.regularKillRate = 0
+			loadBuildFromXML(xml, "Keep mapping preferences")
+			config = build.configTab
+			draw()
+			config.controls.setupDetails:Click()
+			main.popups[1].controls.retry:Click()
+			main.popups[1].controls.keepSaved:Click()
+			draw()
+			ring(killMods .. "\n+12 to maximum Life")
+			assert.is_nil(main.popups[1])
+			assert.is_true(config.input.conditionKilledRecently)
+			assert.are.equal(0, main.autoConfigureSettings.regularKillRate)
+			ring("+15 to maximum Life")
+			assert.is_falsy(config.input.conditionKilledRecently)
+		end)
+
+		it("uses the chosen preferences for the advanced scan of a saved setup", function()
+			setup(2)
+			local xml = build:SaveDB("code")
+			main.autoConfigureSettings.regularKillRate = 0
+			loadBuildFromXML(xml, "Advanced mapping preferences")
+			draw()
+			build.configTab.controls.setupDetails:Click()
+			main.popups[1].controls.advanced:Click()
+			main.popups[1].controls.keepSaved:Click()
+			main.popups[1].controls.sensitivity:Click()
+			local controls = main.popups[1].controls
+			assert.are.equal("1", controls.regularKillRate.buf)
+			controls.regularKillRate:SetText("2")
+			controls.save:Click()
+			assert.are.equal(0, main.autoConfigureSettings.regularKillRate)
+		end)
+
+		it("does not ask about display preferences or legacy setups", function()
+			setup(2)
+			local xml = build:SaveDB("code")
+			main.autoConfigureSettings.showDetails = true
+			loadBuildFromXML(xml, "Display only")
+			draw()
+			ring(killMods)
+			assert.is_nil(main.popups[1])
+			assert.is_true(build.configTab.input.conditionKilledRecently)
+			local legacy, removed = xml:gsub("<AutoConfigure [^>]+/>", "")
+			assert.are.equal(1, removed)
+			main.autoConfigureSettings.regularKillRate = 0
+			loadBuildFromXML(legacy, "Legacy setup")
+			draw()
+			ring(killMods)
+			assert.is_nil(main.popups[1])
+			assert.is_falsy(build.configTab.input.conditionKilledRecently)
+		end)
+
 		it("refreshes mapping conditions when switching weapons with the same main skill", function()
 			local wand = new("Item"):Item("Rarity: RARE\nSetup Test\nDriftwood Wand\nImplicits: 0\n" .. killMods)
 			build.itemsTab:AddItem(wand, true)

@@ -171,9 +171,20 @@ function Preferences.Validate(values)
 	return Preferences.Normalize(values)
 end
 function Preferences.Get(owner) return Preferences.Normalize(owner and owner.autoConfigureSettings) end
-function Preferences.Key(values)
+-- A loaded build can keep its own combat assumptions without changing the
+-- user's global options. Display preferences always come from this client.
+function Preferences.ForSetup(config, set)
+	local settings = Preferences.Get(main)
+	if config.autoSavedSettings and (not set or set.autoActivity) then
+		local saved = Preferences.Normalize(set and set.autoSettings or config.autoSavedSettings)
+		saved.showDetails = settings.showDetails
+		return saved
+	end
+	return settings
+end
+function Preferences.Key(values, ignoreDisplay)
 	values = Preferences.Normalize(values)
-	local parts = { tostring(values.askAllAssumptions), tostring(values.showDetails) }
+	local parts = { tostring(values.askAllAssumptions), tostring(not ignoreDisplay and values.showDetails) }
 	t_insert(parts, tostring(values.assumeSolo))
 	for _, field in ipairs(numericFields) do t_insert(parts, tostring(values[field.key])) end
 	for _, field in ipairs(Preferences.modelChoices) do t_insert(parts, values[field.key]) end

@@ -11,6 +11,8 @@
 --
 -- Fields this module keeps on the ConfigTab (config):
 --   autoSetupCache     weak-keyed: generated set -> { stamp, hash, baseline, summary, generated, failed }
+--   autoSavedSettings  saved build preferences while pending or kept
+--   autoAskSettings    prompt before the first update with different preferences
 --   autoSetupRevision  build.outputRevision the last Refresh saw
 --   autoSettleTime     GetTime() of the last rebuild; both debounced jobs wait refreshDelay after it
 --   autoSetupPending   { set, stamp } while the active generated set waits to regenerate
@@ -245,7 +247,7 @@ end
 -- Everything a generated setup is derived from, as one string. Building it is far
 -- cheaper than a scan, so it decides whether the active setup needs one at all.
 -- Its SHA-1 is saved with the set so a loaded set knows whether it is current.
-local function sourceStamp(config, base)
+local function sourceStamp(config, base, set)
 	local build = config.build
 	local items = { }
 	for name, slot in pairs(build.itemsTab.slots) do
@@ -275,8 +277,6 @@ local function sourceStamp(config, base)
 			party[name] = partyControls[name] and partyControls[name].buf or ""
 		end
 	end
-	local settings = preferences.Get(main)
-	settings.showDetails = false
 	return textOf({
 		base.id, base.input, base.placeholder, base.customModsList or { },
 		items, build.itemsTab.activeItemSetId or 0, secondaryWeapons = build.itemsTab.activeItemSet.useSecondWeaponSet or nil,
@@ -284,7 +284,7 @@ local function sourceStamp(config, base)
 		nodes, spec and spec.masterySelections or { },
 		spec and { spec.treeVersion, spec.curClassId, spec.curAscendClassId, spec.curSecondaryAscendClassId } or { },
 		party, build.spectreList or { }, build.autoConfigureQuestEvidence or { }, build.characterLevel or 0,
-		preferences.Key(settings),
+		preferences.Key(preferences.ForSetup(config, set), true),
 	})
 end
 
@@ -349,9 +349,20 @@ end
 -- Config sets read from a file keep their saved values; nothing is regenerated
 -- until the build actually changes.
 function M.Loaded(config)
-	for _, set in pairs(config.configSets) do
+	config.autoSavedSettings, config.autoAskSettings = nil, nil
+	local localKey
+	for _, id in ipairs(config.configSetOrderList) do
+		local set = config.configSets[id]
 		local base = baseFor(config, set)
 		if base then
+			-- Don't infer a preference change from a source hash: gear changes it too.
+			if set.autoSettings then
+				localKey = localKey or preferences.Key(main.autoConfigureSettings, true)
+				if preferences.Key(set.autoSettings, true) ~= localKey then
+					config.autoSavedSettings = config.autoSavedSettings or set.autoSettings
+					config.autoAskSettings = true
+				end
+			end
 			-- Older saves have no recorded baseline; preserve any existing differences.
 			set.autoBaseModsHash = set.autoBaseModsHash or customModsHash(base)
 			-- Older generated sets wrote false for native default-on checkboxes; restore
@@ -367,11 +378,29 @@ function M.Loaded(config)
 	end
 end
 
+-- Ask once per loaded build, at the first update, never just for opening it.
+local function askSettings(config, resume)
+	local controls = { }
+	local function choose(useMine)
+		main:ClosePopup()
+		config.autoAskSettings = nil
+		if useMine then config.autoSavedSettings = nil end
+		resume()
+	end
+	controls.message = new("LabelControl"):LabelControl(nil, { 0, 26, 0, 16 },
+		"This build was set up with different auto-configure settings.")
+	controls.question = new("LabelControl"):LabelControl(nil, { 0, 48, 0, 16 },
+		"Which settings should PoB use when updating this build?")
+	controls.keepSaved = new("ButtonControl"):ButtonControl(nil, { -90, 82, 170, 22 }, "Keep build settings", function() choose(false) end)
+	controls.useMine = new("ButtonControl"):ButtonControl(nil, { 90, 82, 170, 22 }, "Use my settings", function() choose(true) end)
+	main:OpenPopup(460, 122, "Auto-configure settings", controls, nil, nil, "keepSaved")
+end
+
 -- Scans the build for the setup and writes it into set (created when nil).
 -- Returns the set and whether its values changed.
 local function regenerate(config, base, set, activity, stamp, reset)
 	local cache = config.autoSetupCache
-	local settings = preferences.Get(main)
+	local settings = preferences.ForSetup(config, set)
 	local ok, draft, summary, report, applied = pcall(scanner.BuildSetup, config.build, base, activity == "maps", settings)
 	if not ok then
 		config.autoSetupError = true
@@ -400,6 +429,8 @@ local function regenerate(config, base, set, activity, stamp, reset)
 	end
 	set.autoBaseModsHash = customModsHash(base)
 	local changed = created or not scanner.SameSetupValues(set, draft)
+		or set.autoSettings ~= nil and preferences.Key(set.autoSettings, true) ~= preferences.Key(settings, true)
+	set.autoSettings = settings
 	if changed then
 		set.input, set.placeholder, set.customModsList = draft.input, draft.placeholder, draft.customModsList
 	end
@@ -411,7 +442,7 @@ end
 -- Regenerates only when the cached set was not made from the current sources.
 -- force always regenerates; reset also discards the player's overrides.
 local function generate(config, base, set, activity, force, reset)
-	local stamp = sourceStamp(config, base)
+	local stamp = sourceStamp(config, base, set)
 	local state = set and config.autoSetupCache[set]
 	if reset and set then
 		state = nil
@@ -445,6 +476,10 @@ end
 -- needed, with one undo step. Returns true when a set was selected.
 function M.Select(config, activity, reset)
 	if not M.IsActivity(activity) then return end
+	if config.autoAskSettings then
+		askSettings(config, function() M.Select(config, activity, reset) end)
+		return
+	end
 	local target, base, current = findSetup(config, activity)
 	local chosen, changed = generate(config, base, target, activity, current == base, reset)
 	if not chosen then return end
@@ -469,7 +504,7 @@ local function refreshGenerated(config, rebuilt, settled)
 	local pending = config.autoSetupPending
 	if pending and pending.set ~= set then pending = nil end
 	if rebuilt or not state then
-		local stamp = sourceStamp(config, base)
+		local stamp = sourceStamp(config, base, set)
 		if not state or not state.stamp then
 			-- First sight of this setup (loaded from file): its saved values stand
 			state = state or { baseline = savedBaseline(set) }
@@ -484,6 +519,12 @@ local function refreshGenerated(config, rebuilt, settled)
 	end
 	config.autoSetupPending = pending
 	if pending and settled then
+		if config.autoAskSettings then
+			if not main.popups[1] then
+				askSettings(config, function() config.autoSetupRevision = nil end)
+			end
+			return
+		end
 		config.autoSetupPending = nil
 		local _, changed = regenerate(config, base, set, set.autoActivity, pending.stamp)
 		if changed then
@@ -528,7 +569,7 @@ local function checkActive(config, settled)
 	if not settled or build.buildFlag or GetTime() - config.autoCheckViewTime < M.refreshDelay then return end
 	if scan and (scan.set ~= set or scan.revision ~= build.outputRevision) then scan = nil end
 	if not scan then
-		local settings = preferences.Get(main)
+		local settings = preferences.ForSetup(config, set)
 		scan = { set = set, revision = build.outputRevision, settings = settings, source = scanner.SetupSource(build, set.id, settings),
 			detect = scanner.StartDetect(build, set.autoActivity == "maps", nil, nil, settings) }
 	end
@@ -538,7 +579,7 @@ local function checkActive(config, settled)
 		return
 	end
 	-- Anything else the scan was based on, such as the scan settings, starts it over
-	if not scanner.SameSetupSource(scan.source, scanner.SetupSource(build, set.id, preferences.Get(main))) then return end
+	if not scanner.SameSetupSource(scan.source, scanner.SetupSource(build, set.id, preferences.ForSetup(config, set))) then return end
 	config.autoCheckPending = nil
 	local settings = scan.settings
 	if not ok then
@@ -647,7 +688,7 @@ local function inspectSaved(config, set)
 	local state = config.autoSetupCache[set]
 	if state and state.summary then return state end
 	local base = baseFor(config, set)
-	local ok, draft, summary = pcall(scanner.BuildSetup, config.build, base, set.autoActivity == "maps", preferences.Get(main))
+	local ok, draft, summary = pcall(scanner.BuildSetup, config.build, base, set.autoActivity == "maps", preferences.ForSetup(config, set))
 	if not ok then
 		ConPrintf("Auto-configure could not check this setup: %s", tostring(draft))
 		return state
@@ -715,7 +756,8 @@ function M.OpenDetails(config)
 	end)
 	controls.manual.shown = set ~= nil
 	controls.retry = new("ButtonControl"):ButtonControl(anchor, { 166, footerY + 32, 130, 22 }, "Refresh setup", function()
-		if M.Select(config, config.controls.setupActivity:GetSelValueByKey("val"), true) then main:ClosePopup() end
+		main:ClosePopup()
+		M.Select(config, config.controls.setupActivity:GetSelValueByKey("val"), true)
 	end)
 	controls.retry.tooltipText = "Rebuild; drops your manual edits."
 	controls.retry.shown = set ~= nil or config.autoSetupError == true
@@ -811,6 +853,15 @@ function M.OpenReport(report)
 end
 
 function M.OpenPopup(configTab)
+	local active = M.Active(configTab)
+	if active and configTab.autoAskSettings then
+		askSettings(configTab, function() M.OpenPopup(configTab) end)
+		return
+	end
+	-- Editing the saved assumptions for an advanced scan must not overwrite
+	-- the player's global preferences.
+	local owner = active and configTab.autoSavedSettings
+		and { autoConfigureSettings = preferences.ForSetup(configTab, active) } or main
 	local controls = { }
 	local manualDirty = false
 	local anchor = { "TOPLEFT", nil, "TOPLEFT" }
@@ -820,7 +871,7 @@ function M.OpenPopup(configTab)
 	local columns = { ready = { { width = 500 }, { width = 216 } }, review = { { } } }
 	local samples, sampleInputs = { }, { }
 	local function scanSettings()
-		local settings = preferences.Get(main)
+		local settings = preferences.Get(owner)
 		for key, value in pairs(samples) do settings[key] = value end
 		return settings
 	end
@@ -898,7 +949,7 @@ function M.OpenPopup(configTab)
 	end, "Show markers; saved for all builds.", main.showAutoConfigureMarkers ~= false)
 	controls.showMarkers.labelRight = true
 	controls.sensitivity = new("ButtonControl"):ButtonControl(anchor, { 608, 42, 140, 22 }, "Sensitivity...", function()
-		M.OpenSensitivity(main, refresh)
+		M.OpenSensitivity(owner, refresh)
 	end)
 	controls.sensitivity.tooltipText = "Your own thresholds and combat pace."
 	controls.scenarioLabel = new("LabelControl"):LabelControl(anchor, { 12, 16, 0, 16 }, "^7Combat:")
@@ -1079,7 +1130,7 @@ function M.OpenSensitivity(owner, onSaved)
 			local tab = fieldPages[invalidField] == "pace" and "Combat pace" or "Confidence"
 			return colorCodes.WARNING .. "Check the highlighted fields in " .. tab .. "."
 		end
-		return "^7These settings apply to all builds."
+		return owner == main and "^7These settings apply to all builds." or "^7Changes apply to this scan only."
 	end)
 	saveButton(controls, anchor, { 203, 312, 140, 22 }, "Save settings", read, owner, onSaved)
 	controls.close = new("ButtonControl"):ButtonControl(anchor, { 355, 312, 100, 22 }, "Cancel", function() main:ClosePopup() end)

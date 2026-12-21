@@ -21,6 +21,7 @@ end
 local configVisibility = require("Modules.ConfigVisibility")
 local configModBrowser = require("Modules.ConfigModBrowser")
 local autoSetup = require("Modules.ConfigAutoUI")
+local autoPreferences = require("Modules.ConfigAutoModel").Preferences
 
 ---@class CustomModBlockControl: ControlHost, Control
 local CustomModBlockClass = newClass("CustomModBlockControl", "ControlHost", "Control")
@@ -949,7 +950,9 @@ function ConfigTabClass:Load(xml, fileName)
 			self.configSetOrderList[index] = configSetId
 			self.configSets[configSetId].customModsList = { }
 			for _, child in ipairs(node) do
-				if child.elem == "CustomModifierBlock" then
+				if child.elem == "AutoConfigure" and configSet.autoActivity then
+					configSet.autoSettings = autoPreferences.Normalize(child.attrib)
+				elseif child.elem == "CustomModifierBlock" then
 					local block = {
 						title = child.attrib.title or "Default",
 						enabled = (child.attrib.enabled == "true" or child.attrib.enabled == nil),
@@ -1032,6 +1035,11 @@ function ConfigTabClass:Save(xml)
 			child.attrib.autoBaseId = tostring(configSet.autoBaseId)
 			child.attrib.autoBaseModsHash = configSet.autoBaseModsHash
 			child.attrib.autoSourceHash = autoSetup.SourceHash(self, configSet)
+			if configSet.autoSettings then
+				local settings = autoPreferences.SaveNode(configSet.autoSettings)
+				settings.attrib.showDetails = nil
+				t_insert(child, settings)
+			end
 			for k, v in pairsSortByKey(autoSetup.CaptureOverrides(self, configSet)) do
 				local node = { elem = "Override", attrib = { name = k } }
 				if v == autoSetup.CLEARED then
@@ -1341,6 +1349,7 @@ function ConfigTabClass:CreateUndoState()
 	return {
 		configSetId = configSet.id,
 		autoBaseModsHash = configSet.autoBaseModsHash,
+		autoSettings = configSet.autoSettings,
 		input = copyTable(configSet.input),
 		placeholder = copyTable(configSet.placeholder),
 		customModsList = copyTable(configSet.customModsList)
@@ -1368,6 +1377,7 @@ function ConfigTabClass:RestoreUndoState(state)
 		end
 		if state.autoBaseModsHash and configSet.autoActivity then
 			configSet.autoBaseModsHash = state.autoBaseModsHash
+			configSet.autoSettings = state.autoSettings
 		end
 		if state.customModsList then
 			configSet.customModsList = copyTable(state.customModsList)
@@ -1428,7 +1438,7 @@ function ConfigTabClass:CopyConfigSet(configSetId, newConfigSetName)
 	local newConfigSet = copyTable(configSet)
 	newConfigSet.id = #self.configSets + 1
 	newConfigSet.title = newConfigSetName or configSet.title .. " (Copy)"
-	newConfigSet.autoActivity, newConfigSet.autoBaseId = nil, nil
+	newConfigSet.autoActivity, newConfigSet.autoBaseId, newConfigSet.autoSettings = nil, nil, nil
 	newConfigSet.autoOverrides, newConfigSet.autoSourceHash, newConfigSet.autoBaseModsHash = nil, nil, nil
 	t_insert(self.configSets, newConfigSet)
 	t_insert(self.configSetOrderList, newConfigSet.id)

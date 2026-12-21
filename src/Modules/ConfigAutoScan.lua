@@ -282,9 +282,7 @@ local function sourceStamp(build, baseId)
 end
 function M.SetupSource(build, baseId, settings)
 	local stamp = sourceStamp(build, baseId)
-	local modelSettings = copyTable(settings)
-	modelSettings.showDetails = false
-	stamp.values.settings = preferences.Key(modelSettings)
+	stamp.values.settings = preferences.Key(settings, true)
 	return stamp
 end
 local function sameValues(a, b)
@@ -898,6 +896,14 @@ local function proposeAuxiliarySkills(ctx)
 			end
 			if playerUsesSkill(skill) then
 				for _, effect in ipairs(skill.effectList) do
+					-- The link establishes a source, not how much Fortification the hits sustain.
+					-- https://poedb.tw/us/Fortify_Support
+					if effect.grantedEffect.id == "SupportFortify" and skillActivity > 0 and not skill.skillData.triggered
+						and not ctx.derived.buffFortification then
+						ctx.propose({ var = "buffFortification", review = true,
+							label = "Do you stay Fortified with " .. name .. "?",
+							reason = name .. " is linked to Fortify Support. Confirm that you stay Fortified during the fight." })
+					end
 					if effect.grantedEffect.id == "SupportInfusedChannelling" and skill.skillTypes[SkillType.Channel]
 						and (skill ~= mainSkill or activity > 0) then
 						ctx.propose({ var = "infusedChannellingInfusion", reason = "Enabled skill: " .. name
@@ -1149,7 +1155,7 @@ local function buildReport(ctx)
 					var = option.var, label = StripEscapes(option.label), section = sectionsByName[option.var],
 					unresolved = true, selected = false, current = current,
 					status = status, assessment = assessment,
-					reason = isCheck and ("No source found for this setting." .. (current == true and " It is currently enabled and left unchanged." or ""))
+					reason = isCheck and ("No source found for this setting." .. (current == true and " It is enabled in the current set." or ""))
 						or "Needs a value or choice; your current value is kept.",
 				}
 				if not assessment.supported or status == "Calculated by PoB" then entry.reason = assessment.method end
@@ -1666,6 +1672,10 @@ function M.BuildSetup(build, base, mapping, settings)
 			local status = kept and "Kept" or not applied[var] and "Left out" or estimated and "Estimated" or "From build"
 			local explanation = kept and "Kept from your manual setup."
 				or plainText.Reason(entry, entry.assessment, option, settings, applied[var] ~= nil)
+			if option.type == "check" and base.input[var] == true and not draft.input[var] and not kept then
+				if entry.status == "No source detected" then explanation = "No source found for this setting." end
+				explanation = explanation .. "\nIt remains enabled in the manual set but is disabled in the generated set."
+			end
 			local evidence = not kept and markerEvidence(entry)
 			if evidence and evidence ~= "" then explanation = evidence .. "\n" .. explanation end
 			t_insert(summary, { var = var, label = StripEscapes(option.label):gsub("[?:]$", ""),
@@ -1683,7 +1693,7 @@ end
 -- Setting checks: per-set scan records behind the configuration markers
 -- ============================================================================
 local function checkSource(config, set)
-	local source = M.SetupSource(config.build, set.id, preferences.Get(main))
+	local source = M.SetupSource(config.build, set.id, preferences.ForSetup(config, set))
 	for _, values in ipairs({ source.values.input, source.values.placeholder }) do
 		for var in pairs(values) do
 			-- The values being checked can change without invalidating the scan.
