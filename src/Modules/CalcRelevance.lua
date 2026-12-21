@@ -8,17 +8,26 @@ local band = bit.band
 ---@field recorded boolean?
 ---@field unsafe string?
 ---@field queries table
+---@field signatures table
 ---@field nodes table
 local observer = { }
 observer.__index = observer
 
 function calcs.newQueryObserver()
-	return setmetatable({ active = true, queries = { }, nodes = { } }, observer)
+	return setmetatable({ active = true, queries = { }, signatures = { }, nodes = { } }, observer)
 end
 
 function observer:Query(modType, flags, keywordFlags, source, ...)
 	if not self.active then
 		return
+	end
+	-- The same type and flags occur across many modifier names. Store a
+	-- single immutable signature for the duration of this observation.
+	local key = (modType or "*") .. ":" .. flags .. ":" .. keywordFlags
+	local signature = self.signatures[key]
+	if not signature then
+		signature = { type = modType, flags = flags, keywordFlags = keywordFlags }
+		self.signatures[key] = signature
 	end
 	for i = 1, select("#", ...) do
 		local name = select(i, ...)
@@ -28,8 +37,7 @@ function observer:Query(modType, flags, keywordFlags, source, ...)
 				signatures = { }
 				self.queries[name] = signatures
 			end
-			local key = (modType or "*") .. ":" .. flags .. ":" .. keywordFlags
-			signatures[key] = { type = modType, flags = flags, keywordFlags = keywordFlags }
+			signatures[key] = signature
 		end
 	end
 end
@@ -48,7 +56,11 @@ function observer:Seal()
 end
 
 local function matchesQuery(queries, mod)
-	for _, query in pairs(queries[mod.name] or { }) do
+	local signatures = queries[mod.name]
+	if not signatures then
+		return false
+	end
+	for _, query in pairs(signatures) do
 		if (not query.type or query.type == mod.type) and band(query.flags, mod.flags) == mod.flags and MatchKeywordFlags(query.keywordFlags, mod.keywordFlags) then
 			return true
 		end
@@ -61,7 +73,7 @@ relevance.__index = relevance
 
 function calcs.newNodeRelevance(env, observation, output)
 	return setmetatable({
-		env = env, observation = observation, output = output, memo = { },
+		env = env, observation = observation, output = output,
 		enabled = not observation.active and observation.recorded and not observation.unsafe,
 	}, relevance)
 end
@@ -70,11 +82,7 @@ function relevance:IsIrrelevant(node)
 	if not self.enabled or type(node) ~= "table" then
 		return false
 	end
-	if self.memo[node] ~= nil then
-		return self.memo[node]
-	end
 	if self.observation.nodes[node.id] then
-		self.memo[node] = false
 		return false
 	end
 	local mods, grantsSkill, explodes = calcs.probeNodeContribution(self.env, node)
@@ -83,11 +91,9 @@ function relevance:IsIrrelevant(node)
 	end
 	for _, mod in ipairs(mods) do
 		if matchesQuery(self.observation.queries, mod) then
-			self.memo[node] = false
 			return false
 		end
 	end
-	self.memo[node] = true
 	return true
 end
 
