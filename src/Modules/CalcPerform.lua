@@ -1274,7 +1274,7 @@ local function initMinionModDB(env, activeSkill, output, itemsLoaded)
 		-- Allied Mercenaries take 80% less Damage over Time according to the wiki
 		minion.modDB:NewMod("DamageTakenOverTime", "MORE", -80, "Mercenary")
 		-- 3.30 patch notes: -30% to all Resistances in level 46-67 areas and -60% in level 68+ areas
-		local resistPenalty = (env.enemyLevel >= 68 and -60) or (env.enemyLevel >= 46 and -30) or 0
+		local resistPenalty = (env.enemyLevel >= 68 and -60) or (env.enemyLevel >= 47 and -30) or 0
 		for _, resist in ipairs({ "FireResist", "ColdResist", "LightningResist", "ChaosResist" }) do
 			minion.modDB:NewMod(resist, "BASE", resistPenalty, "Mercenary Area Level Penalty")
 		end
@@ -1358,9 +1358,38 @@ local function finishAllyMinionSetup(env, activeSkill, buffs, minionBuffs)
 			minion.modDB:AddList(env.spec.tree.keystoneMap[name].modList)
 		end
 	end
+	if minion.minionData.mercenary then
+		-- Anything added after this is a buff, which may be shared with the player
+		minion.ownMovementSpeedMods = {}
+		for _, mod in ipairs(minion.modDB.mods["MovementSpeed"] or {}) do
+			minion.ownMovementSpeedMods[mod] = true
+		end
+	end
 	doActorAttribsConditions(env, minion)
 end
 
+local function applyMercenaryMovementSpeed(env, minion)
+	local inc = 0
+	local itemInc = 0
+	local playerSources = {}
+	-- increased = floor(1.4 × (player increases + merc's own buffs)) + merc item increases − armour penalty
+	for _, row in ipairs(env.player.modDB:Tabulate("INC", nil, "MovementSpeed")) do
+		inc = inc + row.value
+		playerSources[row.mod.source] = true
+	end
+	for _, row in ipairs(minion.modDB:Tabulate("INC", nil, "MovementSpeed")) do
+		local mod = row.mod
+		local isOwn = minion.ownMovementSpeedMods[mod]
+		if isOwn and mod.source:match("^Item:") then
+			itemInc = itemInc + row.value
+			-- Buffs shared with the player are only counted once
+		elseif isOwn or not playerSources[mod.source] then
+			inc = inc + row.value
+		end
+	end
+	local speedMod = (1 + (m_floor(inc * 140 / 100) + itemInc) / 100) * minion.modDB:More(nil, "MovementSpeed")
+	minion.modDB:NewMod("MovementSpeed", "OVERRIDE", speedMod, "Mercenary")
+end
 -- These are the minions whose Life can be spent before the player's.
 local minionLifePoolBySkill = {
 	["Summon Sentinel of Radiance"] = { life = "TotalRadianceSentinelLife", redirect = "takenFromRadianceSentinelBeforeYou", source = "Sentinel of Radiance" },
@@ -4021,6 +4050,9 @@ function calcs.perform(env, skipEHP)
 	if env.minion then
 		if env.playerMinion and modDB:Flag(nil, "MinionsGainYourSpellSuppressionChance") then
 			env.minion.modDB:NewMod("SpellSuppressionChance", "BASE", env.player.output.SpellSuppressionChance, "Player")
+		end
+		if env.minion.minionData.mercenary then
+			applyMercenaryMovementSpeed(env, env.minion)
 		end
 		calcs.defence(env, env.minion)
 		if not skipEHP then -- main.build.calcsTab.input.showMinion and -- should be disabled unless "calcsTab.input.showMinion" is true
