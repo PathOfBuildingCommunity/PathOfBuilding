@@ -6,7 +6,6 @@ local band = bit.band
 ---@class CalcQueryObserver
 ---@field active boolean
 ---@field recorded boolean?
----@field unsafe string?
 ---@field queries table
 ---@field signatures table
 ---@field nodes table
@@ -74,7 +73,7 @@ relevance.__index = relevance
 function calcs.newNodeRelevance(env, observation, output)
 	return setmetatable({
 		env = env, observation = observation, output = output,
-		enabled = not observation.active and observation.recorded and not observation.unsafe,
+		enabled = not observation.active and observation.recorded,
 	}, relevance)
 end
 
