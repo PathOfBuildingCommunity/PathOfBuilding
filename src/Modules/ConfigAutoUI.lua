@@ -700,8 +700,9 @@ function M.AddControls(config, anchor)
 		local skill = env and env.player.mainSkill
 		if skill and not model.SkillEnabled(skill) then
 			return "Main skill disabled. Check Skills and Items.", "Skill disabled"
-		elseif skill and skill.activeEffect.grantedEffect.id == "Melee" and not config.build.skillsTab.socketGroupList[1] then
-			return "Using Default Attack. Add a gem in Skills.", "Default Attack"
+		elseif skill and skill.activeEffect.grantedEffect.id == "Melee" then
+			local hint = config.build.skillsTab.socketGroupList[1] and "Check your main skill." or "Add a gem in Skills."
+			return "Using Default Attack. " .. hint, "Default Attack"
 		end
 	end
 	controls.setupSummary = new("LabelControl"):LabelControl({ "LEFT", controls.setupDetails, "RIGHT" }, { 8, 0, 0, 14 }, function()
