@@ -1372,9 +1372,24 @@ describe("TestTriggers", function()
 		runCallback("OnFrame")
 
 		build.skillsTab:PasteSocketGroup("Rain of Arrows 20/0  1\n")
+		for _, group in ipairs(build.skillsTab.socketGroupList) do
+			group.includeInFullDPS = true
+		end
 		runCallback("OnFrame")
 
 		assert.True(build.calcsTab.mainOutput.SkillTriggerRate ~= nil)
+
+		-- The Full DPS reset and the preceding passive must not change the
+		-- mana cost used for this trigger.
+		local calc, base = build.calcsTab:GetMiscCalculator()
+		local options = { skipEHP = true, skipFullDPS = true }
+		local node = { id = -1, type = "Normal", modList = new("ModList"):ModList() }
+		node.modList:NewMod("Cost", "INC", 100, "Tree:-1")
+		assert.are.equal(build.calcsTab.mainOutput.SkillTriggerRate, base.SkillTriggerRate)
+		local first = calc({ addNodes = { [node] = true } }, false, options)
+		local second = calc({ addNodes = { [node] = true } }, false, options)
+		assert.are.equal(first.SkillTriggerRate, second.SkillTriggerRate)
+		assert.are.equal(base.SkillTriggerRate, calc({ }, false, options).SkillTriggerRate)
 	end)
 
 	it("Trigger Doom Blast", function()

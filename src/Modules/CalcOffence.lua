@@ -345,7 +345,7 @@ end
 ---@param env Env
 ---@param actor Actor
 ---@param activeSkill ActiveSkill
-function calcs.offence(env, actor, activeSkill)
+function calcs.offence(env, actor, activeSkill, stopAfterCosts)
 	---@type ModDB
 	local modDB = actor.modDB
 	---@type ModDB
@@ -1900,6 +1900,9 @@ function calcs.offence(env, actor, activeSkill)
 			end
 		end
 	end
+	if stopAfterCosts then
+		return
+	end
 	-- A trigger-source probe only needs the cost; skip the damage work for candidates that cannot pay it
 	if env.triggerSourceCost and actor == env.player and (output[env.triggerSourceCost.stat] or 0) < env.triggerSourceCost.minimum then
 		return false
@@ -2218,8 +2221,8 @@ function calcs.offence(env, actor, activeSkill)
 		local baseVsEnemy = skillModList:Sum("BASE", cfg, "Accuracy", "AccuracyVsEnemy")
 		local inc = skillModList:Sum("INC", cfg, "Accuracy")
 		local incVsEnemy = skillModList:Sum("INC", cfg, "Accuracy", "AccuracyVsEnemy")
-		local more = skillModList:More("MORE", cfg, "Accuracy")
-		local moreVsEnemy = skillModList:More("MORE", cfg, "Accuracy", "AccuracyVsEnemy")
+		local more = skillModList:More(cfg, "Accuracy")
+		local moreVsEnemy = skillModList:More(cfg, "Accuracy", "AccuracyVsEnemy")
 
 		output.Accuracy = m_max(0, m_floor(base * (1 + inc / 100) * more))
 		local accuracyVsEnemy = m_max(0, m_floor(baseVsEnemy * (1 + incVsEnemy / 100) * moreVsEnemy))

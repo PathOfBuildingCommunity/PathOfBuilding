@@ -21,6 +21,25 @@ local m_huge = math.huge
 local bor = bit.bor
 local band = bit.band
 
+-- Copies made for a mirage can overwrite the global entry for its source.
+-- The main and Full DPS passes may share the original attack of this override.
+local function getMirageSource(env, skill)
+	local uuid = cacheSkillUUID(skill, env)
+	local cache = env.mode == "CALCULATOR" and env.triggerSourceCache
+	local source = cache and cache[uuid]
+	if source and source.ActiveSkill then
+		return source
+	end
+	if env.mode == "CALCULATOR" or not GlobalCache.cachedData[env.mode][uuid] then
+		calcs.buildActiveSkill(env, env.mode, skill, uuid)
+	end
+	source = GlobalCache.cachedData[env.mode][uuid]
+	if cache then
+		cache[uuid] = source
+	end
+	return source
+end
+
 local function calculateMirage(env, config)
 	if not config then
 		return
@@ -50,6 +69,7 @@ local function calculateMirage(env, config)
 
 		newEnv.player.mainSkill = newSkill
 		calcs.perform(newEnv)
+		newEnv.reportCache = nil
 		config.postCalcFunc(env, newSkill, newEnv)
 	else
 		config.mirageSkillNotFoundFunc(env, config)
@@ -57,7 +77,7 @@ local function calculateMirage(env, config)
 	return not config.calcMainSkillOffence
 end
 
-function calcs.mirages(env)
+function calcs.mirages(env, costsOnly)
 	local config
 
 	if env.player.mainSkill.skillCfg.skillCond["usedByMirage"] or env.player.mainSkill.skillFlags.disable then
@@ -65,6 +85,10 @@ function calcs.mirages(env)
 	end
 
 	if env.player.mainSkill.skillData.triggeredByMirageArcher then
+		-- The archer contributes damage after the player's cost calculation.
+		if costsOnly then
+			return
+		end
 		config = {
 			calcMainSkillOffence = true,
 			mirageSkill = env.player.mainSkill,
@@ -123,19 +147,10 @@ function calcs.mirages(env)
 		config = {
 			compareFunc = function(skill, env, config, mirageSkill)
 				if skill ~= env.player.mainSkill and skill.skillTypes[SkillType.Attack] and not skill.skillTypes[SkillType.Totem] and not skill.skillTypes[SkillType.SummonsTotem] and band(skill.skillCfg.flags, bor(ModFlag.Sword, ModFlag.Weapon1H)) == bor(ModFlag.Sword, ModFlag.Weapon1H) and not skill.skillCfg.skillCond["usedByMirage"] then
-					local uuid = cacheSkillUUID(skill, env)
-					if not GlobalCache.cachedData[env.mode][uuid] then
-						calcs.buildActiveSkill(env, env.mode, skill, uuid)
-					end
-
-					if GlobalCache.cachedData[env.mode][uuid] and GlobalCache.cachedData[env.mode][uuid].CritChance and GlobalCache.cachedData[env.mode][uuid].CritChance > 0 then
-						if not mirageSkill then
-							usedSkillBestDps = GlobalCache.cachedData[env.mode][uuid].TotalDPS
-							return GlobalCache.cachedData[env.mode][uuid].ActiveSkill
-						elseif GlobalCache.cachedData[env.mode][uuid].TotalDPS > usedSkillBestDps then
-							usedSkillBestDps = GlobalCache.cachedData[env.mode][uuid].TotalDPS
-							return GlobalCache.cachedData[env.mode][uuid].ActiveSkill
-						end
+					local source = getMirageSource(env, skill)
+					if source and source.CritChance and source.CritChance > 0 and (not mirageSkill or source.TotalDPS > usedSkillBestDps) then
+						usedSkillBestDps = source.TotalDPS
+						return source.ActiveSkill
 					end
 				end
 				return mirageSkill
@@ -183,15 +198,11 @@ function calcs.mirages(env)
 				local skillTypeMatch = (skill.skillTypes[SkillType.Slam] or skill.skillTypes[SkillType.Melee]) and skill.skillTypes[SkillType.Attack] 
 				local skillTypeExcludes = skill.skillTypes[SkillType.Vaal] or skill.skillTypes[SkillType.Totem] or skill.skillTypes[SkillType.SummonsTotem]
 				if skill ~= env.player.mainSkill and not isTriggered(skill) and not isDisabled and skillTypeMatch and not skillTypeExcludes and not skill.skillCfg.skillCond["usedByMirage"] then
-					local uuid = cacheSkillUUID(skill, env)
-					if not GlobalCache.cachedData[env.mode][uuid] or env.mode == "CALCULATOR" then
-						calcs.buildActiveSkill(env, env.mode, skill, uuid)
-					end
-
-					if not mirageSkill or (GlobalCache.cachedData[env.mode][uuid] and GlobalCache.cachedData[env.mode][uuid].TotalDPS > usedSkillBestDps) then
-						usedSkillBestDps = GlobalCache.cachedData[env.mode][uuid].TotalDPS
-						EffectiveSourceRate = GlobalCache.cachedData[env.mode][uuid].Speed
-						return GlobalCache.cachedData[env.mode][uuid].ActiveSkill
+					local source = getMirageSource(env, skill)
+					if source and (not mirageSkill or source.TotalDPS > usedSkillBestDps) then
+						usedSkillBestDps = source.TotalDPS
+						EffectiveSourceRate = source.Speed
+						return source.ActiveSkill
 					end
 				end
 				return mirageSkill

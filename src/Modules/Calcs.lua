@@ -20,6 +20,7 @@ require("Modules.CalcDefence")
 require("Modules.CalcOffence")
 require("Modules.CalcTriggers")
 require("Modules.CalcMirages")
+require("Modules.CalcRelevance")
 
 -- Get the average value of a table -- note this is unused
 function math.average(t)
@@ -82,9 +83,20 @@ end
 ---@field conditions string[]?
 ---@field extraJewelFuncs ModList?
 
+---@class MiscCalculatorOptions
+---@field queryObserver table? Private execution-scoped modifier observer.
+---@field reportSetup table? Base modifiers scoped to a single PowerBuilder run.
+---@field skipEHP boolean? Skip effective hit pool and maximum hit estimations.
+---@field skipFullDPS boolean? Skip the Full DPS roll-up.
+---@field stopAfterPlayerStat 'Life'|'Defence'|'TotalEHP'|nil Last player calculation needed for a power metric.
+
+local function independentPlayerSkill(skill)
+	return not (skill.minion or skill.triggeredBy or isTriggered(skill) or skill.activeEffect.grantedEffect.fromItem)
+end
+
 -- Get calculator for other changes (adding/removing nodes, items, gems, etc)
 ---@param build Build
----@return fun(override?: CalcOverride, useFullDPS?: boolean): Output calcFunc
+---@return fun(override?: CalcOverride, useFullDPS?: boolean, options?: MiscCalculatorOptions): Output calcFunc
 ---@return Output output
 function calcs.getMiscCalculator(build)
 	-- Run base calculation pass
@@ -97,24 +109,61 @@ function calcs.getMiscCalculator(build)
 		env.player.output.FullDPS = fullDPS.combinedDPS
 		env.player.output.FullDotDPS = fullDPS.TotalDotDPS
 	end
-	return function(override, useFullDPS)
-		local env, cachedPlayerDB, cachedEnemyDB, cachedMinionDB = calcs.initEnv(build, "CALCULATOR", override)
+	local withoutBaseSnapshot = { skipBaseSnapshot = true }
+	return function(override, useFullDPS, options)
+		local calculateFullDPS = usedFullDPS and not (options and options.skipFullDPS) and (useFullDPS ~= false or build.viewMode == "TREE")
+		local setup = options and options.reportSetup
+		local specEnv
+		if not calculateFullDPS then
+			specEnv = setup or withoutBaseSnapshot
+		elseif setup then
+			-- Source-dependent reports keep the ordinary base snapshot and
+			-- skill order. Only passive preparation is shared between passes.
+			specEnv = { reportCache = setup.reportCache }
+		end
+		local env, cachedPlayerDB, cachedEnemyDB, cachedMinionDB = calcs.initEnv(build, "CALCULATOR", override, specEnv, options and options.queryObserver)
 		-- Trigger-source calculations shared by this override's main and Full DPS passes
 		env.triggerSourceCache = { }
-		calcs.perform(env)
-		local mainUUID = cacheSkillUUID(env.player.mainSkill, env)
-		local mainEntry = GlobalCache.cachedData["CALCULATOR"][mainUUID]
-		if mainEntry and mainEntry.Env == env then
-			env.triggerSourceCache[mainUUID] = mainEntry
+		-- Nested skill and Full DPS calculations need the complete output.
+		local stopAfter = not calculateFullDPS and options and options.stopAfterPlayerStat
+		if stopAfter then
+			-- These mirages replace the whole player output after defence.
+			local name = env.player.mainSkill.activeEffect.grantedEffect.name
+			if name == "Reflection" or name == "Tawhoa's Chosen" then
+				stopAfter = nil
+			end
 		end
-		if (useFullDPS ~= false or build.viewMode == "TREE") and usedFullDPS then
+		-- With no selected groups the Full DPS column reads CombinedDPS.
+		-- Only a private, source-independent report may reuse this scalar.
+		local fallback = useFullDPS and not usedFullDPS and setup
+			and not options.queryObserver and not options.skipFullDPS and independentPlayerSkill(env.player.mainSkill)
+		calcs.perform(env, options and options.skipEHP, fallback and "FullDPS" or stopAfter)
+		-- An ordinary skill pass can retain the environment in GlobalCache.
+		local reportCache = env.reportCache
+		env.reportCache = nil
+		if fallback and not env.player.mainSkill.mirage and not next(env.triggerSourceCache) then
+			return env.player.output, true
+		end
+		if calculateFullDPS then
+			local mainUUID = cacheSkillUUID(env.player.mainSkill, env)
+			local mainEntry = GlobalCache.cachedData["CALCULATOR"][mainUUID]
+			-- A mirage uses its source's UUID, but is not the source attack.
+			if mainEntry and mainEntry.Env == env and not env.player.mainSkill.skillCfg.skillCond.usedByMirage then
+				env.triggerSourceCache[mainUUID] = mainEntry
+			end
 			-- prevent upcoming calculation from using Cached Data and thus forcing it to re-calculate new FullDPS roll-up 
 			-- without this, FullDPS increase/decrease when for node/item/gem comparison would be all 0 as it would be comparing
 			-- A with A (due to cache reuse) instead of A with B
-			local fullDPS = calcs.calcFullDPS(build, "CALCULATOR", override, { cachedPlayerDB = cachedPlayerDB, cachedEnemyDB = cachedEnemyDB, cachedMinionDB = cachedMinionDB, env = nil, triggerSourceCache = env.triggerSourceCache })
+			local fullDPS = calcs.calcFullDPS(build, "CALCULATOR", override, {
+				cachedPlayerDB = cachedPlayerDB, cachedEnemyDB = cachedEnemyDB, cachedMinionDB = cachedMinionDB,
+				triggerSourceCache = env.triggerSourceCache, reportCache = reportCache,
+			}, options and options.queryObserver)
 			env.player.output.SkillDPS = fullDPS.skills
 			env.player.output.FullDPS = fullDPS.combinedDPS
 			env.player.output.FullDotDPS = fullDPS.TotalDotDPS
+		end
+		if options and options.queryObserver then
+			options.queryObserver.recorded = true
 		end
 		return env.player.output
 	end, env.player.output
@@ -146,15 +195,85 @@ local function getActiveSkillCount(activeSkill)
 	return 1, true
 end
 
-function calcs.calcFullDPS(build, mode, override, specEnv)
-	local fullEnv, cachedPlayerDB, cachedEnemyDB, cachedMinionDB = calcs.initEnv(build, mode, override, specEnv)
-	fullEnv.triggerSourceCache = mode == "CALCULATOR" and (specEnv and specEnv.triggerSourceCache or { }) or nil
-	local usedEnv = nil
+-- The first Full DPS pass must calculate the selected skill before any other
+-- skill can read its output. Keep the ordinary pass for source-dependent skills.
+local function lastIndependentPowerSkill(env)
+	local lastContributor
+	for _, skill in ipairs(env.player.activeSkillList) do
+		if skill.socketGroup and skill.socketGroup.includeInFullDPS then
+			local _, enabled = getActiveSkillCount(skill)
+			if enabled then
+				if not lastContributor and skill ~= env.player.mainSkill then
+					return false
+				end
+				lastContributor = skill
+				if not independentPlayerSkill(skill) then
+					return false
+				end
+			end
+		end
+	end
+	return lastContributor
+end
 
+function calcs.getFullDPSPowerCalculator(build, calculate)
+	local initialEnv, player, enemy, minion = calcs.initEnv(build, "CALCULATOR")
+	if not lastIndependentPowerSkill(initialEnv) then
+		return calculate
+	end
+	-- specCopy gives each candidate its own modifier buckets. It shares the
+	-- mod records, so use fresh inputs when EvalMod can write a dynamic divisor.
+	local template
+	if calcs.canShareBaseMods(player, enemy, minion) then
+		template = { modDB = player, enemyDB = enemy, minion = minion and { modDB = minion } }
+	end
+	return function(override, useFullDPS, options)
+		if options and options.queryObserver then
+			return calculate(override, useFullDPS, options)
+		end
+		local specEnv
+		if template and not (override and override.spec and override.spec ~= build.spec) then
+			local p, e, m = specCopy(template)
+			specEnv = { cachedPlayerDB = p, cachedEnemyDB = e, cachedMinionDB = m }
+		else
+			specEnv = { useBaseSnapshotAsParent = true }
+		end
+		specEnv.reportCache = options and options.reportSetup and options.reportSetup.reportCache
+		local env, cachedPlayerDB, cachedEnemyDB, cachedMinionDB = calcs.initEnv(build, "CALCULATOR", override, specEnv)
+		-- A passive change may alter which skills contribute.
+		local lastSkill = lastIndependentPowerSkill(env)
+		if not lastSkill then
+			return calculate(override, useFullDPS, options)
+		end
+		local fullDPS = calcs.calcFullDPS(build, "CALCULATOR", override, {
+			preparedEnv = env, lastPowerSkill = lastSkill,
+			cachedPlayerDB = cachedPlayerDB, cachedEnemyDB = cachedEnemyDB, cachedMinionDB = cachedMinionDB,
+		})
+		-- The report can retain this scalar within the same build revision.
+		-- Source-dependent candidates above run the ordinary calculator instead.
+		return { FullDPS = fullDPS.combinedDPS }, true
+	end
+end
+
+local function hasFullDPSGroup(build)
+	for _, group in ipairs(build.skillsTab.socketGroupList) do
+		if group.includeInFullDPS then
+			return true
+		end
+	end
+	return false
+end
+
+local function addDPSComponent(skills, name, dps, source)
+	if skills then
+		t_insert(skills, { name = name, dps = dps, count = 1, source = source })
+	end
+end
+
+function calcs.calcFullDPS(build, mode, override, specEnv, queryObserver)
 	local fullDPS = {
 		combinedDPS = 0,
 		TotalDotDPS = 0,
-		skills = { },
 		TotalPoisonDPS = 0,
 		causticGroundDPS = 0,
 		impaleDPS = 0,
@@ -167,6 +286,24 @@ function calcs.calcFullDPS(build, mode, override, specEnv)
 		cullingMulti = 0
 	}
 
+	-- Only the private Power Report pass consumes just the total. Ordinary
+	-- callers also need the skill rows, including the empty list for no groups.
+	if not (specEnv and (specEnv.preparedEnv or specEnv.reportCache)) then
+		fullDPS.skills = { }
+	end
+	local fullEnv, cachedPlayerDB, cachedEnemyDB, cachedMinionDB
+	if specEnv and specEnv.preparedEnv then
+		fullEnv = specEnv.preparedEnv
+		cachedPlayerDB, cachedEnemyDB, cachedMinionDB = specEnv.cachedPlayerDB, specEnv.cachedEnemyDB, specEnv.cachedMinionDB
+	elseif mode == "CALCULATOR" and not hasFullDPSGroup(build) then
+		-- Only MAIN can add socket groups. No calculator skill can contribute here.
+		return fullDPS
+	else
+		fullEnv, cachedPlayerDB, cachedEnemyDB, cachedMinionDB = calcs.initEnv(build, mode, override, specEnv, queryObserver)
+	end
+	fullEnv.triggerSourceCache = mode == "CALCULATOR" and (specEnv and specEnv.triggerSourceCache or { }) or nil
+	local usedEnv = nil
+
 	local bleedSource = ""
 	local corruptingBloodSource = ""
 	local igniteSource = ""
@@ -178,13 +315,16 @@ function calcs.calcFullDPS(build, mode, override, specEnv)
 			local activeSkillCount, enabled = getActiveSkillCount(activeSkill)
 			if enabled then
 				fullEnv.player.mainSkill = activeSkill
-				calcs.perform(fullEnv, true)
+				local lastPowerSkill = specEnv and specEnv.lastPowerSkill == activeSkill
+				calcs.perform(fullEnv, true, lastPowerSkill and "FullDPS" or nil)
 				usedEnv = fullEnv
 				local minionName = nil
 				if activeSkill.minion or usedEnv.minion then
 					if usedEnv.minion.output.TotalDPS and usedEnv.minion.output.TotalDPS > 0 then
 						minionName = (activeSkill.minion and activeSkill.minion.minionData.name..": ") or (usedEnv.minion and usedEnv.minion.minionData.name..": ") or ""
-						t_insert(fullDPS.skills, { name = activeSkill.activeEffect.grantedEffect.name, dps = usedEnv.minion.output.TotalDPS, count = activeSkillCount, trigger = activeSkill.infoTrigger, skillPart = minionName..activeSkill.skillPartName })
+						if fullDPS.skills then
+							t_insert(fullDPS.skills, { name = activeSkill.activeEffect.grantedEffect.name, dps = usedEnv.minion.output.TotalDPS, count = activeSkillCount, trigger = activeSkill.infoTrigger, skillPart = minionName..activeSkill.skillPartName })
+						end
 						fullDPS.combinedDPS = fullDPS.combinedDPS + usedEnv.minion.output.TotalDPS * activeSkillCount
 					end
 					if usedEnv.minion.output.BleedDPS and usedEnv.minion.output.BleedDPS > fullDPS.bleedDPS then
@@ -222,7 +362,9 @@ function calcs.calcFullDPS(build, mode, override, specEnv)
 				if activeSkill.mirage then
 					local mirageCount = (activeSkill.mirage.count or 1) * activeSkillCount
 					if activeSkill.mirage.output.TotalDPS and activeSkill.mirage.output.TotalDPS > 0 then
-						t_insert(fullDPS.skills, { name = activeSkill.mirage.name .. " (Mirage)", dps = activeSkill.mirage.output.TotalDPS, count = mirageCount, trigger = activeSkill.mirage.infoTrigger, skillPart = activeSkill.mirage.skillPartName })
+						if fullDPS.skills then
+							t_insert(fullDPS.skills, { name = activeSkill.mirage.name .. " (Mirage)", dps = activeSkill.mirage.output.TotalDPS, count = mirageCount, trigger = activeSkill.mirage.infoTrigger, skillPart = activeSkill.mirage.skillPartName })
+						end
 						fullDPS.combinedDPS = fullDPS.combinedDPS + activeSkill.mirage.output.TotalDPS * mirageCount
 					end
 					if activeSkill.mirage.output.BleedDPS and activeSkill.mirage.output.BleedDPS > fullDPS.bleedDPS then
@@ -259,7 +401,9 @@ function calcs.calcFullDPS(build, mode, override, specEnv)
 				end
 
 				if usedEnv.player.output.TotalDPS and usedEnv.player.output.TotalDPS > 0 then
-					t_insert(fullDPS.skills, { name = activeSkill.activeEffect.grantedEffect.name, dps = usedEnv.player.output.TotalDPS, count = activeSkillCount, trigger = activeSkill.infoTrigger, skillPart = minionName and activeSkill.infoMessage2 or activeSkill.skillPartName })
+					if fullDPS.skills then
+						t_insert(fullDPS.skills, { name = activeSkill.activeEffect.grantedEffect.name, dps = usedEnv.player.output.TotalDPS, count = activeSkillCount, trigger = activeSkill.infoTrigger, skillPart = minionName and activeSkill.infoMessage2 or activeSkill.skillPartName })
+					end
 					fullDPS.combinedDPS = fullDPS.combinedDPS + usedEnv.player.output.TotalDPS * activeSkillCount
 				end
 				if usedEnv.player.output.BleedDPS and usedEnv.player.output.BleedDPS > fullDPS.bleedDPS then
@@ -298,6 +442,11 @@ function calcs.calcFullDPS(build, mode, override, specEnv)
 					fullDPS.cullingMulti = usedEnv.player.output.CullMultiplier
 				end
 
+				-- This private report candidate cannot feed another skill. Its final
+				-- pass is never published, so there is no environment to reset.
+				if lastPowerSkill then
+					break
+				end
 				-- Re-Build env calculator for new run
 				local accelerationTbl = {
 					nodeAlloc = true,
@@ -306,55 +455,58 @@ function calcs.calcFullDPS(build, mode, override, specEnv)
 					skills = true,
 					everything = true,
 				}
-				fullEnv, _, _, _ = calcs.initEnv(build, mode, override, { cachedPlayerDB = cachedPlayerDB, cachedEnemyDB = cachedEnemyDB, cachedMinionDB = cachedMinionDB, env = fullEnv, accelerate = accelerationTbl })
+				fullEnv, _, _, _ = calcs.initEnv(build, mode, override, { cachedPlayerDB = cachedPlayerDB, cachedEnemyDB = cachedEnemyDB, cachedMinionDB = cachedMinionDB, env = fullEnv, accelerate = accelerationTbl }, queryObserver)
 			end
 		end
 	end
 
+	-- A source-dependent Full DPS pass may have published this environment.
+	fullEnv.reportCache = nil
+
 	-- Re-Add ailment DPS components
 	fullDPS.TotalDotDPS = 0
 	if fullDPS.bleedDPS > 0 then
-		t_insert(fullDPS.skills, { name = "Best Bleed DPS", dps = fullDPS.bleedDPS, count = 1, source = bleedSource })
+		addDPSComponent(fullDPS.skills, "Best Bleed DPS", fullDPS.bleedDPS, bleedSource)
 		fullDPS.TotalDotDPS = fullDPS.TotalDotDPS + fullDPS.bleedDPS
 	end
 	if fullDPS.corruptingBloodDPS > 0 then
-		t_insert(fullDPS.skills, { name = "Corrupting Blood DPS", dps = fullDPS.corruptingBloodDPS, count = 1, source = corruptingBloodSource })
+		addDPSComponent(fullDPS.skills, "Corrupting Blood DPS", fullDPS.corruptingBloodDPS, corruptingBloodSource)
 		fullDPS.TotalDotDPS = fullDPS.TotalDotDPS + fullDPS.corruptingBloodDPS
 	end
 	if fullDPS.igniteDPS > 0 then
-		t_insert(fullDPS.skills, { name = "Best Ignite DPS", dps = fullDPS.igniteDPS, count = 1, source = igniteSource })
+		addDPSComponent(fullDPS.skills, "Best Ignite DPS", fullDPS.igniteDPS, igniteSource)
 		fullDPS.TotalDotDPS = fullDPS.TotalDotDPS + fullDPS.igniteDPS
 	end
 	if fullDPS.burningGroundDPS > 0 then
-		t_insert(fullDPS.skills, { name = "Best Burning Ground DPS", dps = fullDPS.burningGroundDPS, count = 1, source = burningGroundSource })
+		addDPSComponent(fullDPS.skills, "Best Burning Ground DPS", fullDPS.burningGroundDPS, burningGroundSource)
 		fullDPS.TotalDotDPS = fullDPS.TotalDotDPS + fullDPS.burningGroundDPS
 	end
 	if fullDPS.TotalPoisonDPS > 0 then
 		fullDPS.TotalPoisonDPS = m_min(fullDPS.TotalPoisonDPS, data.misc.DotDpsCap)
-		t_insert(fullDPS.skills, { name = "Full Poison DPS", dps = fullDPS.TotalPoisonDPS, count = 1 })
+		addDPSComponent(fullDPS.skills, "Full Poison DPS", fullDPS.TotalPoisonDPS)
 		fullDPS.TotalDotDPS = fullDPS.TotalDotDPS + fullDPS.TotalPoisonDPS
 	end
 	if fullDPS.causticGroundDPS > 0 then
-		t_insert(fullDPS.skills, { name = "Best Caustic Ground DPS", dps = fullDPS.causticGroundDPS, count = 1, source = causticGroundSource })
+		addDPSComponent(fullDPS.skills, "Best Caustic Ground DPS", fullDPS.causticGroundDPS, causticGroundSource)
 		fullDPS.TotalDotDPS = fullDPS.TotalDotDPS + fullDPS.causticGroundDPS
 	end
 	if fullDPS.impaleDPS > 0 then
-		t_insert(fullDPS.skills, { name = "Full Impale DPS", dps = fullDPS.impaleDPS, count = 1 })
+		addDPSComponent(fullDPS.skills, "Full Impale DPS", fullDPS.impaleDPS)
 		fullDPS.combinedDPS = fullDPS.combinedDPS + fullDPS.impaleDPS
 	end
 	if fullDPS.decayDPS > 0 then
-		t_insert(fullDPS.skills, { name = "Full Decay DPS", dps = fullDPS.decayDPS, count = 1 })
+		addDPSComponent(fullDPS.skills, "Full Decay DPS", fullDPS.decayDPS)
 		fullDPS.TotalDotDPS = fullDPS.TotalDotDPS + fullDPS.decayDPS
 	end
 	if fullDPS.dotDPS > 0 then
-		t_insert(fullDPS.skills, { name = "Full DoT DPS", dps = fullDPS.dotDPS, count = 1 })
+		addDPSComponent(fullDPS.skills, "Full DoT DPS", fullDPS.dotDPS)
 		fullDPS.TotalDotDPS = fullDPS.TotalDotDPS + fullDPS.dotDPS
 	end
 	fullDPS.TotalDotDPS = m_min(fullDPS.TotalDotDPS, data.misc.DotDpsCap)
 	fullDPS.combinedDPS = fullDPS.combinedDPS + fullDPS.TotalDotDPS
 	if fullDPS.cullingMulti > 0 then
 		fullDPS.cullingDPS = fullDPS.combinedDPS * (fullDPS.cullingMulti - 1)
-		t_insert(fullDPS.skills, { name = "Full Culling DPS", dps = fullDPS.cullingDPS, count = 1 })
+		addDPSComponent(fullDPS.skills, "Full Culling DPS", fullDPS.cullingDPS)
 		fullDPS.combinedDPS = fullDPS.combinedDPS + fullDPS.cullingDPS
 	end
 
@@ -364,11 +516,16 @@ end
 -- Process active skill; a trigger-source cost probe returns the partial output of a rejected candidate
 function calcs.buildActiveSkill(env, mode, skill, targetUUID, limitedProcessingFlags, minimumCost, sourceCache)
 	-- Only a rejected probe's environment can be reused: published results keep referencing theirs
-	local reusable = sourceCache and sourceCache.rejectedEnv
-	if reusable then
+	local setup = sourceCache and sourceCache.rejectedEnv
+	if setup then
 		sourceCache.rejectedEnv = nil
+		setup.env.reportCache = env.reportCache
+	elseif not sourceCache or env.reportCache then
+		-- Trigger sources use the same passive override. Avoid rebuilding
+		-- the live gem tooltips in their nested setup as well.
+		setup = { skipBaseSnapshot = not sourceCache, reportCache = env.reportCache }
 	end
-	local fullEnv, cachedPlayerDB, cachedEnemyDB, cachedMinionDB = calcs.initEnv(env.build, mode, env.override, reusable)
+	local fullEnv, cachedPlayerDB, cachedEnemyDB, cachedMinionDB = calcs.initEnv(env.build, mode, env.override, setup, env.queryObserver)
 	fullEnv.buildBreakdown = false
 	fullEnv.triggerSourceCost = minimumCost
 
@@ -387,7 +544,14 @@ function calcs.buildActiveSkill(env, mode, skill, targetUUID, limitedProcessingF
 		local activeSkillUUID = cacheSkillUUID(activeSkill, fullEnv)
 		if activeSkillUUID == targetUUID then
 			fullEnv.player.mainSkill = activeSkill
-			if calcs.perform(fullEnv, true) == false then
+			local costsOnly = limitedProcessingFlags and limitedProcessingFlags.costsOnly
+			local result = calcs.perform(fullEnv, true, costsOnly and "SkillCosts" or nil)
+			-- A published skill or rejected probe can outlive this report.
+			fullEnv.reportCache = nil
+			if costsOnly then
+				return fullEnv.player.output
+			end
+			if result == false then
 				if sourceCache and not fullEnv.minion and not activeSkill.mirage and not activeSkill.skillFlags.globalTrigger then
 					sourceCache.rejectedEnv = { env = fullEnv, cachedPlayerDB = cachedPlayerDB, cachedEnemyDB = cachedEnemyDB, cachedMinionDB = cachedMinionDB, accelerate = { nodeAlloc = not (env.override.addNodes or env.override.removeNodes), requirementsItems = true, requirementsGems = true, skills = true } }
 				end
@@ -397,6 +561,34 @@ function calcs.buildActiveSkill(env, mode, skill, targetUUID, limitedProcessingF
 		end
 	end
 	ConPrintf("[calcs.buildActiveSkill] Failed to process skill: " .. skill.activeEffect.grantedEffect.name)
+end
+
+-- A cost warning does not need a second damage calculation or a retained
+-- environment. Use the already reconciled socket groups without replacing
+-- MAIN's display lists. Nested trigger sources still require complete results.
+local function getSkillCosts(env, skill, index, setup)
+	local uuid = cacheSkillUUID(skill, env)
+	local cached = GlobalCache.cachedData[env.mode][uuid]
+	if cached then
+		return cached.Env.player.output, cached.Env.player.mainSkill.skillData
+	end
+
+	local probe = calcs.initEnv(env.build, "CALCULATOR", env.override, setup)
+	local target = probe.player.activeSkillList[index]
+	if not target or cacheSkillUUID(target, probe) ~= uuid then
+		-- Fall back to the full UUID search if the groups changed during setup.
+		calcs.buildActiveSkill(env, env.mode, skill, uuid)
+		cached = GlobalCache.cachedData[env.mode][uuid]
+		if cached then
+			return cached.Env.player.output, cached.Env.player.mainSkill.skillData
+		end
+		return
+	end
+	probe.mode = env.mode
+	probe.player.mainSkill = target
+	calcs.perform(probe, true, "SkillCosts")
+	probe.reportCache = nil
+	return probe.player.output, target.skillData
 end
 
 -- Build output for display in the side bar or calcs tab
@@ -416,20 +608,18 @@ function calcs.buildOutput(build, mode)
 	env.player.output.FullDotDPS = fullDPS.TotalDotDPS
 
 	if mode == "MAIN" then
-		for _, skill in ipairs(env.player.activeSkillList) do
-			local uuid = cacheSkillUUID(skill, env)
-			if not GlobalCache.cachedData[mode][uuid] then
-				calcs.buildActiveSkill(env, mode, skill, uuid)
-			end
-			if GlobalCache.cachedData[mode][uuid] then
+		local setup = { skipBaseSnapshot = true, reuseBase = true, costCache = { } }
+		for index, skill in ipairs(env.player.activeSkillList) do
+			local costs, skillData = getSkillCosts(env, skill, index, setup)
+			if costs then
 				output.EnergyShieldProtectsMana = env.modDB:Flag(nil, "EnergyShieldProtectsMana")
 				for pool, costResource in pairs({["LifeUnreserved"] = "LifeCost", ["ManaUnreserved"] = "ManaCost", ["Rage"] = "RageCost", ["EnergyShield"] = "ESCost"}) do
-					local cachedCost = GlobalCache.cachedData[mode][uuid].Env.player.output[costResource]
+					local cachedCost = costs[costResource]
 					if cachedCost then
 						local totalPool = (output.EnergyShieldProtectsMana and costResource == "ManaCost" and output["EnergyShield"] or 0) + (output[pool] or 0)
 						if totalPool < cachedCost then
 							local rawPool = pool:gsub("Unreserved$", "")
-							local reservation = GlobalCache.cachedData[mode][uuid].Env.player.mainSkill and GlobalCache.cachedData[mode][uuid].Env.player.mainSkill.skillData[rawPool .. "ReservedPercent"]
+							local reservation = skillData[rawPool .. "ReservedPercent"]
 							-- Skill has both cost and reservation check if there's available pool for raw cost before reservation
 							if not reservation or (reservation and (totalPool + m_ceil((output[rawPool] or 0) * reservation / 100)) < cachedCost) then
 								if env.player.mainSkill and env.player.mainSkill.activeEffect.grantedEffect.name == skill.activeEffect.grantedEffect.name then
@@ -442,7 +632,7 @@ function calcs.buildOutput(build, mode)
 					end
 				end
 				for pool, costResource in pairs({["LifeUnreservedPercent"] = "LifePercentCost", ["ManaUnreservedPercent"] = "ManaPercentCost"}) do
-					local cachedCost = GlobalCache.cachedData[mode][uuid].Env.player.output[costResource]
+					local cachedCost = costs[costResource]
 					if cachedCost then
 						if (output[pool] or 0) < cachedCost then
 							output[costResource.."PercentCostWarningList"] = output[costResource.."PercentCostWarningList"] or {}

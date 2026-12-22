@@ -250,9 +250,11 @@ function modLib.mergeKeystones(env, modDB)
 	for _, modObj in ipairs(modDB:Tabulate("LIST", nil, "Keystone")) do
 		if not env.keystonesAdded[modObj.value] and env.spec.tree.keystoneMap[modObj.value] then
 			env.keystonesAdded[modObj.value] = true
-			local fromTree = modObj.mod.source and not modObj.mod.source:lower():match("tree")
+			local source = modObj.mod.source
+			local external = source and not source:lower():match("tree")
 			for _, mod in ipairs(env.spec.tree.keystoneMap[modObj.value].modList) do
-				modDB:AddMod(fromTree and modLib.setSource(mod, modObj.mod.source) or mod)
+				-- Item comparisons must not change the source on the shared tree.
+				modDB:AddMod(external and modLib.setSource(copyTable(mod), source) or mod)
 			end
 		end
 	end

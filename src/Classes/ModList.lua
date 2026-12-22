@@ -19,8 +19,8 @@ local mod_createMod = modLib.createMod
 ---@class ModList: ModStore
 local ModListClass = newClass("ModList", "ModStore")
 
-function ModListClass:ModList(parent)
-	self:ModStore(parent)
+function ModListClass:ModList(parent, queryObserver)
+	self:ModStore(parent, queryObserver)
 	return self
 end
 
@@ -143,7 +143,7 @@ function ModListClass:MoreInternal(context, cfg, flags, keywordFlags, source, ..
 		if modPrecision then
 			local power = 10 ^ modPrecision
 			result = math.floor(result * modResult * power) / power
-		else
+		elseif modResult ~= 1 then
 			result = result * round(modResult, 2)
 		end
 	end

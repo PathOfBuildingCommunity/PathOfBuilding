@@ -213,6 +213,23 @@ function new(className, extraArg)
 	return object
 end
 
+-- Calculation-local modifier stores have a single known base constructor.
+-- These objects use their usual methods without a per-instance parent proxy.
+function makeCalcModStoreFactory(className)
+	local class = getClass(className)
+	local initialize = getClass("ModStore").ModStore
+	local isDB = className == "ModDB"
+	return function(parent, queryObserver)
+		local store = setmetatable({ }, class)
+		store.Object = store
+		initialize(store, parent, queryObserver)
+		if isDB then
+			store.mods = { }
+		end
+		return store
+	end
+end
+
 function codePointToUTF8(codePoint)
 	if codePoint >= 0xD800 and codePoint <= 0xDFFF then
 		return "?"
@@ -523,11 +540,11 @@ function mergeDB(srcDB, modDB)
 end
 
 function specCopy(env)
-	local modDB = new("ModDB"):ModDB()
+	local modDB = new("ModDB"):ModDB(nil, env.queryObserver)
 	modDB:AddDB(env.modDB)
 	modDB.conditions = copyTable(env.modDB.conditions)
 	modDB.multipliers = copyTable(env.modDB.multipliers)
-	local enemyDB = new("ModDB"):ModDB()
+	local enemyDB = new("ModDB"):ModDB(nil, env.queryObserver)
 	if env.enemyDB then
 		enemyDB:AddDB(env.enemyDB)
 		enemyDB.conditions = copyTable(env.enemyDB.conditions)
@@ -535,7 +552,7 @@ function specCopy(env)
 	end
 	local minionDB = nil
 	if env.minion then
-		minionDB = new("ModDB"):ModDB()
+		minionDB = new("ModDB"):ModDB(nil, env.queryObserver)
 		minionDB:AddDB(env.minion.modDB)
 		minionDB.conditions = copyTable(env.minion.modDB.conditions)
 		minionDB.multipliers = copyTable(env.minion.modDB.multipliers)

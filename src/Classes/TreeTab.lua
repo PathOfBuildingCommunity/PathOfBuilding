@@ -200,16 +200,17 @@ function TreeTabClass:TreeTab(build)
 		self.viewer.showHeatMap = state
 		self.controls.treeHeatMapStatSelect.shown = state
 
-		if state == false and ToastNotification:Exists(self.powerBuilderToastId) then
-			self.controls.powerReportList.shown = false 
-			ToastNotification:Remove(self.powerBuilderToastId)
-		elseif state == false then
-			self.controls.powerReportList.shown = false 
+		if not state then
+			self.controls.powerReportList.shown = false
+			if self.build.calcsTab.powerBuilder then
+				self:RefreshPowerReport()
+			end
+			self:ClearPowerProgress(true)
 		end
 	end)
 
 	-- Control for setting max node depth to limit calculation time of the heat map
-	self.controls.nodePowerMaxDepthSelect = new("DropDownControl"):DropDownControl({ "LEFT", self.controls.treeHeatMap, "RIGHT" }, { 8, 0, 55, 20 }, { "All", 5, 10, 15, "Custom" }, function(index, value)
+	self.controls.nodePowerMaxDepthSelect = new("DropDownControl"):DropDownControl({ "LEFT", self.controls.treeHeatMap, "RIGHT" }, { 8, 0, 55, 20 }, { "All", 3, 5, 10, 15, "Custom" }, function(index, value)
 		-- Show custom value control and resize/move elements
 		self.isCustomMaxDepth = value == "Custom"
 		if self.isCustomMaxDepth then
@@ -223,32 +224,13 @@ function TreeTabClass:TreeTab(build)
 		self.controls.nodePowerMaxDepthCustom.shown = false
 		self.controls.treeHeatMapStatSelect:SetAnchor("LEFT", self.controls.nodePowerMaxDepthSelect, "RIGHT", nil, nil, nil)
 
-		local oldMax = self.build.calcsTab.nodePowerMaxDepth
-
-		if type(value) == "number" then
-			self.build.calcsTab.nodePowerMaxDepth = value
-		else
-			self.build.calcsTab.nodePowerMaxDepth = nil
-		end
-
-		-- If the heat map is shown, tell it to recalculate
-		-- if the new value is larger than the old
-		if oldMax ~= value and self.viewer.showHeatMap then
-			if oldMax ~= nil and (self.build.calcsTab.nodePowerMaxDepth == nil or self.build.calcsTab.nodePowerMaxDepth > oldMax) then
-				self:SetPowerCalc(self.build.calcsTab.powerStat)
-			end
-		end
+		self:SetPowerReportDepth(type(value) == "number" and value or nil)
 	end)
 	self.controls.nodePowerMaxDepthSelect.tooltipText = "Limit of Node distance to search (lower = faster)"
 
 	-- Control for setting max node depth by custom value
 	self.controls.nodePowerMaxDepthCustom = new("EditControl"):EditControl({ "LEFT", self.controls.nodePowerMaxDepthSelect, "RIGHT" }, { 8, 0, 70, 20 }, "0", nil, "%D", nil, function(value)
-		self.build.calcsTab.nodePowerMaxDepth = tonumber(value)
-
-		-- If the heat map is shown, recalculate it with new value
-		if self.viewer.showHeatMap then
-			self:SetPowerCalc(self.build.calcsTab.powerStat)
-		end
+		self:SetPowerReportDepth(tonumber(value))
 	end)
 	self.controls.nodePowerMaxDepthCustom.shown = false
 
@@ -271,7 +253,12 @@ function TreeTabClass:TreeTab(build)
 	-- Show/Hide Power Report Button
 	self.controls.powerReport = new("ButtonControl"):ButtonControl({ "LEFT", self.controls.treeHeatMapStatSelect, "RIGHT" }, { 8, 0, 150, 20 },
 		function() return self.controls.powerReportList.shown and "Hide Power Report" or "Show Power Report" end, function()
-		self.controls.powerReportList.shown = not self.controls.powerReportList.shown
+		local list = self.controls.powerReportList
+		list.shown = not list.shown
+		local tab = self.build.calcsTab
+		if (list.shown and tab.powerHeatMapOnly) or (not list.shown and tab.powerBuilder) then
+			self:RefreshPowerReport()
+		end
 	end)
 
 	-- Power Report List
@@ -286,6 +273,12 @@ function TreeTabClass:TreeTab(build)
 		end
 	end)
 	self.controls.powerReportList.shown = false
+	self.controls.powerReportList.onFilter = function()
+		self:RefreshPowerReport()
+	end
+	self.controls.powerReportList.requestPathPower = function()
+		self:RequestPowerReportPaths()
+	end
 	-- Progress callback from the CalcsTab power builder coroutine
 	self.powerBuilderToastId = nil
 	self.lastProgressToastUpdate = 0
@@ -312,15 +305,17 @@ function TreeTabClass:TreeTab(build)
 	end
 	-- Completion callback from the CalcsTab power builder coroutine
 	self.build.powerBuilderCallback = function()
-		local powerStat = self.build.calcsTab.powerStat or data.powerStatList[1]
-		local report = self:BuildPowerReportList(powerStat)
-		self.controls.powerReportList:SetReport(powerStat, report)
-
-		if self.powerBuilderToastId then
-			ToastNotification:ClearDismissed(self.powerBuilderToastId)
-			ToastNotification:Remove(self.powerBuilderToastId)
-			self.powerBuilderToastId = nil
+		local tab = self.build.calcsTab
+		local powerStat = tab.powerStat or data.powerStatList[1]
+		if tab.powerHeatMapOnly then
+			self.powerReportRevision = nil
+		else
+			local report, formatPower = self:BuildPowerReportList(powerStat, self.controls.powerReportList)
+			self.controls.powerReportList:SetReport(powerStat, report, formatPower, tab.powerPathScoresReady)
+			self.powerReportRevision = self.build.outputRevision
 		end
+
+		self:ClearPowerProgress()
 	end
 
 	self.controls.specConvertText = new("LabelControl"):LabelControl({ "BOTTOMLEFT", self.controls.specSelect, "TOPLEFT" }, { 0, -14, 0, 16 }, "^7This is an older tree version, which may not be fully compatible with the current game version.")
@@ -1058,21 +1053,84 @@ function TreeTabClass:OpenMasteryPopup(node, viewPort)
 	end
 end
 
+function TreeTabClass:SetPowerReportDepth(depth)
+	local tab = self.build.calcsTab
+	local oldDepth = tab.nodePowerMaxDepth
+	if oldDepth == depth then
+		return
+	end
+	tab.nodePowerMaxDepth = depth
+	if self.viewer.showHeatMap then
+		-- Increasing the depth only adds candidates. Shrinking it must
+		-- clear out-of-range scores and recompute the heatmap maxima.
+		local expanding = oldDepth and (not depth or depth > oldDepth) and not self.build.buildFlag
+		local keepRows = expanding and self.powerReportRevision == self.build.outputRevision
+		self:RefreshPowerReport(keepRows, not expanding)
+		if keepRows then
+			self.controls.powerReportList.label = "Expanding Power Report..."
+		end
+		self:ClearPowerProgress(true)
+	else
+		tab.powerBuildFlag = true
+		tab.reusePowerScores = nil
+		self.powerReportRevision = nil
+	end
+end
+
 function TreeTabClass:SetPowerCalc(powerStat)
 	self.viewer.showHeatMap = true
-	self.build.buildFlag = true
-	self.build.calcsTab.powerBuildFlag = true
-	self.build.calcsTab.powerStat = powerStat
-	self.controls.powerReportList:SetReport(powerStat, nil)
-	-- Remove old toast and clear dismissed state so toast can show for new power report
+	-- Changing only the report metric does not change the build calculation
+	-- inputs.  Keep the existing output revision so CalcsTab can reuse scalar
+	-- candidate results from the preceding report.  A real build change may
+	-- already have set buildFlag; leave that flag untouched so OnFrame still
+	-- rebuilds the normal output before starting the report.
+	local tab = self.build.calcsTab
+	local changed = tab.powerStat ~= powerStat
+	if changed then
+		tab.fullDPSPathsRequested = nil
+	end
+	tab.powerStat = powerStat
+	self:RefreshPowerReport(false, changed)
+	self:ClearPowerProgress(true)
+end
+
+function TreeTabClass:ClearPowerProgress(immediate)
 	if self.powerBuilderToastId then
 		ToastNotification:ClearDismissed(self.powerBuilderToastId)
-		ToastNotification:Remove(self.powerBuilderToastId, true)
+		ToastNotification:Remove(self.powerBuilderToastId, immediate)
 		self.powerBuilderToastId = nil
 	end
 end
 
-function TreeTabClass:BuildPowerReportList(currentStat)
+-- Keep completed scores for the same search. A second view change
+-- must not override a pending build, stat or depth invalidation.
+function TreeTabClass:RefreshPowerReport(keepRows, resetScores)
+	local tab = self.build.calcsTab
+	if resetScores or self.build.buildFlag then
+		tab.reusePowerScores = nil
+	elseif not tab.powerBuildFlag then
+		tab.reusePowerScores = tab.powerMax ~= nil
+	end
+	tab.powerBuildFlag = true
+	tab.powerBuilder = nil
+	if not keepRows then
+		self.controls.powerReportList:SetReport(tab.powerStat, nil, nil, not (tab.powerStat and tab.powerStat.requiresFullDPS))
+		self.powerReportRevision = nil
+	end
+end
+
+function TreeTabClass:RequestPowerReportPaths()
+	local tab = self.build.calcsTab
+	if tab.powerStat and tab.powerStat.requiresFullDPS and not tab.fullDPSPathsRequested then
+		-- Once requested, Per Point remains visible even when sorting by
+		-- another column. Keep it up to date across filters and depth changes.
+		tab.fullDPSPathsRequested = true
+		self:RefreshPowerReport(true)
+		self.controls.powerReportList.label = "Calculating Per Point..."
+	end
+end
+
+function TreeTabClass:BuildPowerReportList(currentStat, list)
 	local report = {}
 
 	if not (currentStat and currentStat.stat) then
@@ -1101,8 +1159,9 @@ function TreeTabClass:BuildPowerReportList(currentStat)
 		}
 	end
 	local powerMultiplier = (displayStat.pc or displayStat.mod) and 100 or 1
+	local powerFormat = "%" .. displayStat.fmt
 	local function formatPower(power)
-		local powerStr = formatNumSep(s_format("%"..displayStat.fmt, power))
+		local powerStr = formatNumSep(s_format(powerFormat, power))
 		if (power > 0 and not displayStat.lowerIsBetter) or (power < 0 and displayStat.lowerIsBetter) then
 			return colorCodes.POSITIVE .. powerStr
 		elseif (power < 0 and not displayStat.lowerIsBetter) or (power > 0 and displayStat.lowerIsBetter) then
@@ -1120,9 +1179,8 @@ function TreeTabClass:BuildPowerReportList(currentStat)
 		t_insert(report, {
 			name = name,
 			power = nodePower,
-			powerStr = formatPower(nodePower),
 			pathPower = pathPower,
-			pathPowerStr = pathPowerStr or formatPower(pathPower),
+			pathPowerStr = pathPowerStr,
 			allocated = isAlloc,
 			id = node.id,
 			x = node.x,
@@ -1136,7 +1194,11 @@ function TreeTabClass:BuildPowerReportList(currentStat)
 	-- search all nodes, ignoring ascendancies, sockets, etc.
 	for nodeId, node in pairs(self.build.spec.nodes) do
 		local isAlloc = node.alloc or self.build.calcsTab.mainEnv.grantedPassives[nodeId]
-		if (node.type == "Normal" or node.type == "Keystone" or node.type == "Notable") and not node.ascendancyName then
+		if list and (list.allocated ~= (isAlloc or false) or node.type == "Mastery" and not list.showMasteries) then
+			goto continue
+		end
+		if (node.type == "Normal" or node.type == "Keystone" or node.type == "Notable") and not node.ascendancyName
+			and (isAlloc or (node.power.singleStat or 0) > 0) then
 			local pathDist = getNodePathDist(node, isAlloc)
 			local nodePower = (node.power.singleStat or 0) * powerMultiplier
 			local pathPower = (node.power.pathPower or 0) / pathDist * powerMultiplier
@@ -1147,7 +1209,7 @@ function TreeTabClass:BuildPowerReportList(currentStat)
 			for _, masteryEffect in ipairs(node.masteryEffects or { }) do
 				local effect = self.build.spec.tree.masteryEffects[masteryEffect.effect]
 				local effectPower = node.power.masteryEffects[masteryEffect.effect]
-				if effect and effectPower then
+				if effect and effectPower and (isAlloc or (effectPower.singleStat or 0) > 0) then
 					local effectLabelParts = isAlloc and not node.allMasteryOptions and node.sd or effect.stats or effect.sd
 					local name = effectLabelParts and node.dn..": "..t_concat(effectLabelParts, " / ") or node.dn
 					local nodePower = (effectPower.singleStat or 0) * powerMultiplier
@@ -1156,18 +1218,23 @@ function TreeTabClass:BuildPowerReportList(currentStat)
 				end
 			end
 		end
+		::continue::
 	end
 
-	-- search all cluster notables and add to the list
-	for nodeName, node in pairs(self.build.spec.tree.clusterNodeMap) do
-		local isAlloc = node.alloc
-		if not isAlloc then
-			local nodePower = (node.power and node.power.singleStat or 0) * powerMultiplier
-			addReportEntry(node, node.dn, nodePower, 0, "Cluster", isAlloc, "--")
+	if not list or list.showClusters then
+		local clusterPower = self.build.calcsTab.clusterPower or { }
+		for _, node in pairs(self.build.spec.tree.clusterNodeMap) do
+			if not node.alloc and (clusterPower[node] or 0) > 0 then
+				local nodePower = clusterPower[node] * powerMultiplier
+				addReportEntry(node, node.dn, nodePower, 0, "Cluster", node.alloc, "--")
+			end
 		end
 	end
 
-	-- sort it
+	-- The list applies an explicit column sort after SetReport.
+	if list and list.sortColumn then
+		return report, formatPower
+	end
 	if displayStat.lowerIsBetter then
 		t_sort(report, function (a,b)
 			return a.power < b.power
@@ -1178,7 +1245,7 @@ function TreeTabClass:BuildPowerReportList(currentStat)
 		end)
 	end
 
-	return report
+	return report, formatPower
 end
 
 function TreeTabClass:FindTimelessJewel()

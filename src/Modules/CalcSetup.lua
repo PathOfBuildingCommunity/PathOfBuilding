@@ -134,6 +134,131 @@ function calcs.initModDB(env, modDB)
 	modDB.conditions["Effective"] = env.mode_effective
 end
 
+local function hasDynamicDivisor(db)
+	if db then
+		for _, mods in pairs(db.mods) do
+			for _, mod in ipairs(mods) do
+				for _, tag in ipairs(mod) do
+					if tag.divVar then
+						return true
+					end
+				end
+			end
+		end
+	end
+end
+
+-- Replacing a modifier changes its bucket. Dynamic divisors also write into
+-- individual tags, which cannot be shared between successive candidates.
+function calcs.canShareBaseMods(player, enemy, minion)
+	return not (hasDynamicDivisor(player) or hasDynamicDivisor(enemy) or hasDynamicDivisor(minion))
+end
+
+local allocationCountStats = {
+	allocatedNotableCount = "Multiplier:AllocatedNotable",
+	allocatedKeystoneCount = "Multiplier:AllocatedKeystone",
+	allocatedMasteryCount = "Multiplier:AllocatedMastery",
+	allocatedMasteryTypeCount = "Multiplier:AllocatedMasteryType",
+}
+
+function calcs.getAllocatedNodeCounts(spec)
+	return {
+		allocatedNotableCount = spec.allocatedNotableCount,
+		allocatedKeystoneCount = spec.allocatedKeystoneCount,
+		allocatedMasteryCount = spec.allocatedMasteryCount,
+		allocatedMasteryTypeCount = spec.allocatedMasteryTypeCount,
+		allocatedMasteryTypes = copyTable(spec.allocatedMasteryTypes),
+		allocatedTattooTypes = copyTable(spec.allocatedTattooTypes),
+	}
+end
+
+-- Shared by real allocation overrides and the non-mutating relevance probe.
+function calcs.updateAllocatedNodeCounts(counts, node, delta)
+	if node.type == "Mastery" then
+		counts.allocatedMasteryCount = counts.allocatedMasteryCount + delta
+		local previous = counts.allocatedMasteryTypes[node.name] or 0
+		local current = previous + delta
+		counts.allocatedMasteryTypes[node.name] = current
+		if previous == 0 and current > 0 then
+			counts.allocatedMasteryTypeCount = counts.allocatedMasteryTypeCount + 1
+		elseif previous > 0 and current == 0 then
+			counts.allocatedMasteryTypeCount = counts.allocatedMasteryTypeCount - 1
+		end
+	elseif node.type == "Notable" then
+		counts.allocatedNotableCount = counts.allocatedNotableCount + delta
+	elseif node.type == "Keystone" then
+		counts.allocatedKeystoneCount = counts.allocatedKeystoneCount + delta
+	end
+	if node.isTattoo and node.overrideType then
+		local previous = counts.allocatedTattooTypes[node.overrideType]
+		if previous or delta > 0 then
+			counts.allocatedTattooTypes[node.overrideType] = (previous or 0) + delta
+		end
+	end
+end
+
+function calcs.addAllocatedNodeCountMods(modDB, counts)
+	for field, stat in pairs(allocationCountStats) do
+		local count = counts[field]
+		if count and count > 0 then
+			modDB:NewMod(stat, "BASE", count)
+		end
+	end
+	local lifeMastery = counts.allocatedMasteryTypes["Life Mastery"]
+	if lifeMastery and lifeMastery > 0 then
+		modDB:NewMod("Multiplier:AllocatedLifeMastery", "BASE", lifeMastery)
+	end
+	for tattooType, count in pairs(counts.allocatedTattooTypes) do
+		modDB.multipliers[tattooType] = count
+	end
+end
+
+-- Probe native contributions without exposing live node or radius-jewel state.
+function calcs.probeNodeContribution(env, node)
+	if type(node) ~= "table" or not node.id or not node.modList then
+		return nil
+	end
+	for _, rad in pairs(env.radiusJewelList) do
+		if rad.nodes[node.id] then
+			return nil
+		end
+	end
+	if env.extraRadiusNodeList[node.id] then
+		return nil
+	end
+	-- Only grantedSkills is written outside radius processing. Keep it
+	-- private and read the rest of the node through the original table.
+	local probe = setmetatable({ grantedSkills = { } }, { __index = node })
+	local probeEnv = { radiusJewelList = { }, allocNodes = { [node.id] = probe } }
+	local mods, explode = calcs.buildModListForNode(probeEnv, probe)
+	if node.type ~= "Normal" or node.isTattoo then
+		local counts = {
+			allocatedNotableCount = 0, allocatedKeystoneCount = 0,
+			allocatedMasteryCount = 0, allocatedMasteryTypeCount = 0,
+			allocatedMasteryTypes = { }, allocatedTattooTypes = { },
+		}
+		calcs.updateAllocatedNodeCounts(counts, node, 1)
+		calcs.addAllocatedNodeCountMods(mods, counts)
+		for tattooType, count in pairs(counts.allocatedTattooTypes) do
+			mods:NewMod("Multiplier:" .. tattooType, "BASE", count)
+		end
+	end
+	return mods, next(probe.grantedSkills) ~= nil, explode ~= nil
+end
+
+-- Temporary stores must observe absent queries without acquiring a semantic parent.
+function calcs.newModList(env)
+	return calcs.createModList(nil, env.queryObserver)
+end
+
+-- Persistent item lists are read through a local view during observation only.
+function calcs.observedModList(env, modList)
+	if env.queryObserver then
+		return calcs.createModList(modList, env.queryObserver)
+	end
+	return modList
+end
+
 ---@param reuse table|nil A ModList to recycle instead of allocating. Only safe when the caller discards the result.
 function calcs.buildModListForNode(env, node, reuse)
 	local modList
@@ -148,7 +273,7 @@ function calcs.buildModListForNode(env, node, reuse)
 		modList.actor = wipeTable(modList.actor)
 		modList.parent = false
 	else
-		modList = new("ModList"):ModList()
+		modList = calcs.newModList(env)
 	end
 	if node.type == "Keystone" then
 		modList:AddMod(node.keystoneMod)
@@ -188,6 +313,7 @@ function calcs.buildModListForNode(env, node, reuse)
 
 	if (hasNoEffect and modList:Flag(nil, "PassiveSkillHasNoEffect")) or (env.allocNodes[node.id] and (hasAllocNoEffect and modList:Flag(nil, "AllocatedPassiveSkillHasNoEffect"))) then
 		wipeTable(modList)
+		modList.queryObserver = env.queryObserver or false
 		hasScale = false
 		hasOtherEffect = nil
 		hasExtraSkill = nil
@@ -198,7 +324,7 @@ function calcs.buildModListForNode(env, node, reuse)
 	if hasScale then
 		local scale = calcLib.mod(modList, nil, "PassiveSkillEffect")
 		if scale ~= 1 then
-			local scaledList = new("ModList"):ModList()
+			local scaledList = calcs.newModList(env)
 			scaledList:ScaleAddList(modList, scale)
 			modList = scaledList
 		end
@@ -236,6 +362,7 @@ function calcs.buildModListForNode(env, node, reuse)
 			local mod = newMods[i].mod
 			if i == 1 then
 				wipeTable(modList)
+				modList.queryObserver = env.queryObserver or false
 				hasExtraSkill = nil
 				hasExplode = nil
 			end
@@ -270,6 +397,66 @@ function calcs.buildModListForNode(env, node, reuse)
 	end
 end
 
+-- Keep the direct merge in sync with the checks in buildModListForNode.
+local specialNodeMods = {
+	PassiveSkillHasNoEffect = true,
+	AllocatedPassiveSkillHasNoEffect = true,
+	PassiveSkillEffect = true,
+	PassiveSkillHasOtherEffect = true,
+	ExtraSkill = true,
+	CanExplode = true,
+}
+
+local function getDirectNodeScale(env, node)
+	local mods = node.modList
+	if node.type == "Keystone" or not mods then
+		return
+	end
+	for i = 1, #env.radiusJewelList do
+		if env.radiusJewelList[i].nodes[node.id] then
+			return
+		end
+	end
+	local inc = 0
+	for i = 1, #mods do
+		local mod = mods[i]
+		if specialNodeMods[mod.name] then
+			-- Only unconditional increases can be summed without a temporary
+			-- store. Leave tags, flags and multiplicative scaling to calcLib.mod.
+			if mod.name ~= "PassiveSkillEffect" or mod.type ~= "INC" or mod[1] or mod.flags ~= 0 or mod.keywordFlags ~= 0 then
+				return
+			end
+			inc = inc + mod.value
+		end
+	end
+	return 1 + inc / 100
+end
+
+-- A report repeatedly scales the same allocated passives. Only share plain
+-- numeric records. Tags and nested values may be updated during evaluation.
+local function addScaledPassive(env, dest, node, scale)
+	local cache = env.reportCache
+	if not cache or scale == 1 or env.spec.allocNodes[node.id] ~= node then
+		dest:ScaleAddList(node.modList, scale)
+		return
+	end
+	cache.scaledPassives = cache.scaledPassives or { }
+	local scaled = cache.scaledPassives[node.modList]
+	if not scaled or scaled.scale ~= scale then
+		for _, mod in ipairs(node.modList) do
+			if mod[1] or type(mod.value) ~= "number" then
+				dest:ScaleAddList(node.modList, scale)
+				return
+			end
+		end
+		scaled = calcs.createModList()
+		scaled.scale = scale
+		scaled:ScaleAddList(node.modList, scale)
+		cache.scaledPassives[node.modList] = scaled
+	end
+	dest:AddList(scaled)
+end
+
 -- Build list of modifiers from the listed tree nodes
 function calcs.buildModListForNodeList(env, nodeList, finishJewels)
 	-- Initialise radius jewels
@@ -279,18 +466,26 @@ function calcs.buildModListForNodeList(env, nodeList, finishJewels)
 	end
 
 	-- Add node modifiers
-	local modList = new("ModList"):ModList()
+	local modList = calcs.newModList(env)
 	local explodeSources = {}
 	-- Outside MAIN mode the per-node list is merged into modList and then
 	-- dropped, so a single list can be recycled for every node instead of
 	-- allocating one each time.
-	local scratch = env.mode ~= "MAIN" and new("ModList"):ModList() or nil
+	local scratch = env.mode ~= "MAIN" and calcs.newModList(env) or nil
 	for _, node in pairs(nodeList) do
-		local nodeModList, explode = calcs.buildModListForNode(env, node, scratch)
-		t_insert(explodeSources, explode)
-		modList:AddList(nodeModList)
-		if env.mode == "MAIN" then
-			node.finalModList = nodeModList
+		local scale = scratch and not env.queryObserver and getDirectNodeScale(env, node)
+		if scale then
+			-- Merge into the aggregate directly. Keep the node's list
+			-- independent and discard skills left over from previous calculations.
+			node.grantedSkills = wipeTable(node.grantedSkills)
+			addScaledPassive(env, modList, node, scale)
+		else
+			local nodeModList, explode = calcs.buildModListForNode(env, node, scratch)
+			t_insert(explodeSources, explode)
+			modList:AddList(nodeModList)
+			if env.mode == "MAIN" then
+				node.finalModList = nodeModList
+			end
 		end
 	end
 
@@ -394,46 +589,135 @@ function wipeEnv(env, accelerate)
 	end
 end
 
-local function applyGemMods(effect, modList)
+-- GemProperty may be shared across groups when it only depends on the slot.
+-- SocketProperty can add new player modifiers during this pass.
+local function hasOnlySlotProperties(db)
+	while db do
+		if not db.mods or db.mods.SocketProperty then
+			return false
+		end
+		local properties = db.mods.GemProperty
+		if properties then
+			for _, mod in ipairs(properties) do
+				for _, tag in ipairs(mod) do
+					if tag.type ~= "SocketedIn" or tag.keyword or tag.socketColor or tag.sockets or tag.globalLimit then
+						return false
+					end
+				end
+			end
+		end
+		db = db.parent
+	end
+	return true
+end
+
+local function matchesGem(gem, keyword, matches)
+	if not matches or not keyword then
+		return calcLib.gemIsType(gem, keyword, true)
+	end
+	local match = matches[keyword]
+	if match == nil then
+		match = not not calcLib.gemIsType(gem, keyword, true)
+		matches[keyword] = match
+	end
+	return match
+end
+
+local function applyGemMods(effect, modList, matches, trackSources)
 	for _, mod in ipairs(modList) do
 		local match = true
 		local value = mod.value
 		if value.keywordList then
 			for _, keyword in ipairs(value.keywordList) do
-				if not calcLib.gemIsType(effect.gemData, keyword, true) then
+				if not matchesGem(effect.gemData, keyword, matches) then
 					match = false
 					break
 				end
 			end
-		elseif not calcLib.gemIsType(effect.gemData, value.keyword, true) then
+		elseif not matchesGem(effect.gemData, value.keyword, matches) then
 			match = false
 		end
 		if match then
-			local sourceType = "Global"
-			for _, tag in ipairs(mod.mod) do
-				if tag.type == "SocketedIn" then
-					sourceType = "Item"
-					break
-				end
-			end
-			-- Keep separate totals for the gem tooltip and source categories for Calcs.
-			if value.key == "level" or value.key == "quality" then
-				local property = sourceType:lower() .. value.key:gsub("^%l", string.upper)
-				effect[property] = (effect[property] or 0) + value.value
-			end
 			effect[value.key] = (effect[value.key] or 0) + value.value
-			effect.gemPropertyInfo = effect.gemPropertyInfo or {}
-			t_insert(effect.gemPropertyInfo, { mod = mod.mod, value = value, sourceType = sourceType })
+			if trackSources then
+				local sourceType = "Global"
+				for _, tag in ipairs(mod.mod) do
+					if tag.type == "SocketedIn" then
+						sourceType = "Item"
+						break
+					end
+				end
+				-- Keep separate totals for the gem tooltip and source categories for Calcs.
+				if value.key == "level" or value.key == "quality" then
+					local property = sourceType:lower() .. value.key:gsub("^%l", string.upper)
+					effect[property] = (effect[property] or 0) + value.value
+				end
+				effect.gemPropertyInfo = effect.gemPropertyInfo or {}
+				t_insert(effect.gemPropertyInfo, { mod = mod.mod, value = value, sourceType = sourceType })
+			end
 		end
 	end
 end
 
-local function applySocketMods(env, gem, groupCfg, socketNum, modSource)
-	local socketCfg = copyTable(groupCfg, true)
-	socketCfg.skillGem = gem
-	socketCfg.socketNum = socketNum
-	for _, value in ipairs(env.modDB:List(socketCfg, "SocketProperty")) do
-		env.player.modDB:AddMod(modLib.setSource(value.value, modSource or groupCfg.slotName or ""))
+local function applySocketedGemMods(env, effect, groupCfg, gemIndex, processedSockets, skillPrep, slotProperties)
+	local gemInstance = effect.srcInstance
+	local item = env.player.itemList[groupCfg.slotName]
+	local socket = item and item.sockets and item.sockets[gemIndex]
+	-- Snapshot the counts before this gem. The group keeps accumulating colours
+	-- while each effect retains its own socket configuration.
+	local cfg = {
+		slotName = groupCfg.slotName,
+		propertyModList = groupCfg.propertyModList,
+		intelligenceGems = groupCfg.intelligenceGems,
+		dexterityGems = groupCfg.dexterityGems,
+		strengthGems = groupCfg.strengthGems,
+		socketNum = gemIndex,
+		socketColor = socket and socket.color,
+	}
+	local matches
+	local gem = effect.gemData
+	if skillPrep and env.data.gems[gem.id] == gem then
+		matches = skillPrep.gemTypes[gem]
+		if not matches then
+			matches = { }
+			skillPrep.gemTypes[gem] = matches
+		end
+	end
+	local properties = socket and not slotProperties and env.modDB:Tabulate("LIST", cfg, "GemProperty") or groupCfg.propertyModList
+	applyGemMods(effect, properties, matches, not env.reportCache)
+	if env.requirementsTableGems then
+		gemInstance.reqOverride = effect.req
+	end
+	if not processedSockets[gemInstance] then
+		processedSockets[gemInstance] = true
+		if not slotProperties then
+			-- SocketProperty looks at the gem with the physical socket colour omitted.
+			local colour = cfg.socketColor
+			cfg.socketColor = nil
+			cfg.skillGem = gemInstance.gemData
+			for _, value in ipairs(env.modDB:List(cfg, "SocketProperty")) do
+				env.player.modDB:AddMod(modLib.setSource(value.value, item and item.name or groupCfg.slotName or ""))
+			end
+			cfg.skillGem = nil
+			cfg.socketColor = colour
+		end
+		local tags = gemInstance.gemData.tags
+		groupCfg.intelligenceGems = (groupCfg.intelligenceGems or 0) + (tags.intelligence and 1 or 0)
+		groupCfg.dexterityGems = (groupCfg.dexterityGems or 0) + (tags.dexterity and 1 or 0)
+		groupCfg.strengthGems = (groupCfg.strengthGems or 0) + (tags.strength and 1 or 0)
+	end
+	effect.gemCfg = cfg
+end
+
+local function addDisplaySupports(groups, group, slot, excludeSource)
+	for _, other in ipairs(groups) do
+		if other.slot and other.slot == slot and (not excludeSource or other.source ~= excludeSource) then
+			for _, gem in ipairs(other.gemList) do
+				if gem.gemData and gem.gemData.grantedEffect and gem.gemData.grantedEffect.support then
+					t_insert(group.displayGemList, gem)
+				end
+			end
+		end
 	end
 end
 
@@ -468,6 +752,66 @@ local function addBestSupport(supportEffect, appliedSupportList, mode)
 	end
 end
 
+-- Passive overrides can change which item occupies a slot. The sockets and
+-- enabled, non-generated gems of that item stay fixed within one report.
+local function countSocketedGems(env, slotName, item)
+	local cache = env.reportCache
+	if cache then
+		cache.sockets = cache.sockets or { }
+		local counts = cache.sockets[slotName]
+		if counts and counts.item == item then
+			return counts.filled, counts.colours, counts.active, counts.empty, counts.overflow
+		end
+	end
+	local empty = { R = 0, G = 0, B = 0, W = 0 }
+	local capacity = 0
+	local socketedGems = { }
+	-- Loop through socket groups to calculate number of socketed gems
+	for _, socketGroup in ipairs(env.build.skillsTab.socketGroupList) do
+		if not socketGroup.source and socketGroup.enabled and socketGroup.slot == slotName and socketGroup.gemList then
+			for _, gem in ipairs(socketGroup.gemList) do
+				if gem.gemData and gem.enabled then
+					t_insert(socketedGems, gem)
+				end
+			end
+		end
+	end
+	for i, socket in ipairs(item.sockets) do
+		-- Check socket color to ignore abyssal sockets
+		if socket.color == 'R' or socket.color == 'B' or socket.color == 'G' or socket.color == 'W' then
+			capacity = capacity + 1
+			-- loop through sockets indexes that are greater than number of socketed gems
+			if i > #socketedGems then
+				empty[socket.color] = empty[socket.color] + 1
+			end
+		end
+	end
+	local colours = { R = 0, G = 0, B = 0 }
+	local socketedSkillGems = 0
+	-- Only gems that fit in the item's sockets contribute to multipliers
+	local filled = math.min(capacity, #socketedGems)
+	for i = 1, filled do
+		local tags = socketedGems[i].gemData.tags
+		if tags and not tags.support then
+			socketedSkillGems = socketedSkillGems + 1
+		end
+		if tags and tags.strength then
+			colours.R = colours.R + 1
+		end
+		if tags and tags.dexterity then
+			colours.G = colours.G + 1
+		end
+		if tags and tags.intelligence then
+			colours.B = colours.B + 1
+		end
+	end
+	local overflow = #socketedGems > capacity
+	if cache then
+		cache.sockets[slotName] = { item = item, filled = filled, colours = colours, active = socketedSkillGems, empty = empty, overflow = overflow }
+	end
+	return filled, colours, socketedSkillGems, empty, overflow
+end
+
 ---@alias CalcEnvMode "MAIN"|"CALCS"|"EFFECTIVE"|"COMBAT"|"BUFFED"|"CALCULATOR"
 -- Initialise environment:
 -- 1. Initialises the player and enemy modifier databases
@@ -484,12 +828,12 @@ end
 ---@return ModDB? cachedPlayerDB
 ---@return ModDB? cachedEnemyDB
 ---@return ModDB? cachedMinionDB
-function calcs.initEnv(build, mode, override, specEnv)
-	ClearMatchKeywordFlagsCache()
+function calcs.initEnv(build, mode, override, specEnv, queryObserver)
 	-- accelerator variables
 	local cachedPlayerDB = specEnv and specEnv.cachedPlayerDB or nil
 	local cachedEnemyDB = specEnv and specEnv.cachedEnemyDB or nil
 	local cachedMinionDB = specEnv and specEnv.cachedMinionDB or nil
+	local useBaseSnapshotAsParent = specEnv and specEnv.useBaseSnapshotAsParent
 	local env = specEnv and specEnv.env or nil
 	local accelerate = specEnv and specEnv.accelerate or { }
 
@@ -502,7 +846,29 @@ function calcs.initEnv(build, mode, override, specEnv)
 	if not env then
 		---@class Env
 		---@field minion Actor?
-		env = { }
+		env = { queryObserver = queryObserver }
+		-- A Power Report owns this cache for one traversal. Observed calculations
+		-- must still read every dependency, including absent modifiers.
+		local cache = specEnv and specEnv.reportCache
+		if cache and not queryObserver and mode == "CALCULATOR" and (override.addNodes or override.removeNodes) then
+			for key in pairs(override) do
+				if key ~= "addNodes" and key ~= "removeNodes" then
+					cache = nil
+					break
+				end
+			end
+			if cache then
+				if cache.build ~= build or cache.spec ~= build.spec or cache.revision ~= build.outputRevision then
+					wipeTable(cache)
+					cache.build, cache.spec, cache.revision = build, build.spec, build.outputRevision
+				end
+				env.reportCache = cache
+			end
+		elseif specEnv and specEnv.costCache and mode == "CALCULATOR" and not queryObserver and not next(override) then
+			-- MAIN checks several skills against the same unmodified build.
+			-- These probes consume costs only and share no state with reports.
+			env.reportCache = specEnv.costCache
+		end
 		env.build = build
 		env.data = build.data
 		env.configInput = build.configTab.input
@@ -514,11 +880,11 @@ function calcs.initEnv(build, mode, override, specEnv)
 		env.override = override
 		env.classId = env.spec.curClassId
 
-		modDB = new("ModDB"):ModDB()
+		modDB = calcs.createModDB(nil, env.queryObserver)
 		env.modDB = modDB
-		enemyDB = new("ModDB"):ModDB()
+		enemyDB = calcs.createModDB(nil, env.queryObserver)
 		env.enemyDB = enemyDB
-		env.itemModDB = new("ModDB"):ModDB()
+		env.itemModDB = calcs.createModDB(nil, env.queryObserver)
 
 		env.enemyLevel = build.configTab.enemyLevel or m_min(data.misc.MaxEnemyLevel, build.characterLevel)
 
@@ -538,9 +904,11 @@ function calcs.initEnv(build, mode, override, specEnv)
 		enemyDB.actor.player = env.player
 		env.modDB.actor.player = env.player
 
-		-- Set up requirements tracking
-		env.requirementsTableItems = { }
-		env.requirementsTableGems = { }
+		-- Private power and cost calculations consume no requirement warnings or breakdowns.
+		if not env.reportCache then
+			env.requirementsTableItems = { }
+			env.requirementsTableGems = { }
+		end
 
 		-- Prepare item, skill, flask tables
 		env.radiusJewelList = wipeTable(env.radiusJewelList)
@@ -599,7 +967,16 @@ function calcs.initEnv(build, mode, override, specEnv)
 	end
 	classStats = env.spec.tree.characterData and env.spec.tree.characterData[env.classId] or env.spec.tree.classes[env.classId]
 
-	if not cachedPlayerDB then
+	-- A batch of single-pass calculations starts from identical base stats.
+	-- Keep the usual flat lookup order and give each actor independent buckets,
+	-- multipliers and conditions. Full DPS uses a separate parent-based setup.
+	local reuseBase = specEnv and specEnv.reuseBase and not queryObserver
+		and env.spec == build.spec and mode == "CALCULATOR"
+	local base = reuseBase and specEnv.base
+	if base and base.build == build and base.revision == build.outputRevision and base.spec == env.spec then
+		mergeDB(modDB, base.player)
+		mergeDB(enemyDB, base.enemy)
+	elseif not cachedPlayerDB then
 		-- Initialise modifier database with base values
 		for _, stat in pairs({"Str","Dex","Int"}) do
 			modDB:NewMod(stat, "BASE", classStats["base_"..stat:lower()], "Base")
@@ -696,8 +1073,23 @@ function calcs.initEnv(build, mode, override, specEnv)
 		-- Add mods from the party tab
 		env.enemyDB:AddList(build.partyTab.enemyModList)
 
-		cachedPlayerDB, cachedEnemyDB, cachedMinionDB = specCopy(env)
-	else
+		if reuseBase then
+			if calcs.canShareBaseMods(modDB, enemyDB) then
+				local player, enemy = specCopy(env)
+				specEnv.base = { build = build, revision = build.outputRevision, spec = env.spec, player = player, enemy = enemy }
+			else
+				specEnv.reuseBase = false
+			end
+		end
+		if useBaseSnapshotAsParent or not (specEnv and specEnv.skipBaseSnapshot) then
+			cachedPlayerDB, cachedEnemyDB, cachedMinionDB = specCopy(env)
+		end
+		if useBaseSnapshotAsParent then
+			-- Full DPS uses the base modifiers as parents when starting a pass.
+			wipeEnv(env, { everything = true })
+		end
+	end
+	if useBaseSnapshotAsParent or (specEnv and specEnv.cachedPlayerDB) then
 		env.modDB.parent = cachedPlayerDB
 		env.enemyDB.parent = cachedEnemyDB
 		if cachedMinionDB and env.minion then
@@ -711,16 +1103,11 @@ function calcs.initEnv(build, mode, override, specEnv)
 		end
 	end
 
-	local allocatedNotableCount = env.spec.allocatedNotableCount
-	local allocatedKeystoneCount = env.spec.allocatedKeystoneCount
-	local allocatedMasteryCount = env.spec.allocatedMasteryCount
-	local allocatedMasteryTypeCount = env.spec.allocatedMasteryTypeCount
-	local allocatedMasteryTypes = copyTable(env.spec.allocatedMasteryTypes)
-	local allocatedTattooTypes = copyTable(env.spec.allocatedTattooTypes)
-
-
-
 	if not accelerate.nodeAlloc then
+		-- Full DPS can reuse the allocation for later skills. Keep its counts
+		-- alongside the candidate nodes, including additions and removals.
+		local allocatedCounts = calcs.getAllocatedNodeCounts(env.spec)
+		env.allocatedNodeCounts = allocatedCounts
 		-- Build list of passive nodes
 		local nodes
 		if override.addNodes or override.removeNodes then
@@ -728,85 +1115,28 @@ function calcs.initEnv(build, mode, override, specEnv)
 			if override.addNodes then
 				for node in pairs(override.addNodes) do
 					nodes[node.id] = node
-					if node.type == "Mastery" then
-						allocatedMasteryCount = allocatedMasteryCount + 1
-
-						if not allocatedMasteryTypes[node.name] then
-							allocatedMasteryTypes[node.name] = 1
-							allocatedMasteryTypeCount = allocatedMasteryTypeCount + 1
-						else
-							local prevCount = allocatedMasteryTypes[node.name]
-							allocatedMasteryTypes[node.name] = prevCount + 1
-							if prevCount == 0 then
-								allocatedMasteryTypeCount = allocatedMasteryTypeCount + 1
-							end
-						end
-					elseif node.type == "Notable" then
-						allocatedNotableCount = allocatedNotableCount + 1
-					elseif node.type == "Keystone" then
-						allocatedKeystoneCount = allocatedKeystoneCount + 1	
-					end
-					if node.isTattoo and node.overrideType then
-						if not allocatedTattooTypes[node.overrideType] then
-							allocatedTattooTypes[node.overrideType] = 1
-						else
-							local prevCount = allocatedTattooTypes[node.overrideType]
-							allocatedTattooTypes[node.overrideType] = prevCount + 1
-						end
-					end
+					calcs.updateAllocatedNodeCounts(allocatedCounts, node, 1)
 				end
 			end
 			for _, node in pairs(env.spec.allocNodes) do
 				if not override.removeNodes or not override.removeNodes[node] then
 					nodes[node.id] = node
 				elseif override.removeNodes[node] then
-					if node.type == "Mastery" then
-						allocatedMasteryCount = allocatedMasteryCount - 1
-
-						allocatedMasteryTypes[node.name] = allocatedMasteryTypes[node.name] - 1
-						if allocatedMasteryTypes[node.name] == 0 then
-							allocatedMasteryTypeCount = allocatedMasteryTypeCount - 1
-						end
-					elseif node.type == "Notable" then
-						allocatedNotableCount = allocatedNotableCount - 1
-					elseif node.type == "Keystone" then
-						allocatedKeystoneCount = allocatedKeystoneCount - 1	
-					end
-					if node.isTattoo and node.overrideType then
-						if allocatedTattooTypes[node.overrideType] then
-							allocatedTattooTypes[node.overrideType] = allocatedTattooTypes[node.overrideType] - 1
-						end
-					end
+					calcs.updateAllocatedNodeCounts(allocatedCounts, node, -1)
 				end
 			end
 		else
 			nodes = copyTable(env.spec.allocNodes, true)
+		end
+		if env.queryObserver then
+			env.queryObserver:ObserveNodes(nodes)
 		end
 		env.allocNodes = nodes
 		env.initialNodeModDB = calcs.buildModListForNodeList(env, env.allocNodes, true)
 		modLib.mergeKeystones(env, env.initialNodeModDB)
 	end
 
-	if allocatedNotableCount and allocatedNotableCount > 0 then
-		modDB:NewMod("Multiplier:AllocatedNotable", "BASE", allocatedNotableCount)
-	end
-	if allocatedKeystoneCount and allocatedKeystoneCount > 0 then
-		modDB:NewMod("Multiplier:AllocatedKeystone", "BASE", allocatedKeystoneCount)
-	end
-	if allocatedMasteryCount and allocatedMasteryCount > 0 then
-		modDB:NewMod("Multiplier:AllocatedMastery", "BASE", allocatedMasteryCount)
-	end
-	if allocatedMasteryTypeCount and allocatedMasteryTypeCount > 0 then
-		modDB:NewMod("Multiplier:AllocatedMasteryType", "BASE", allocatedMasteryTypeCount)
-	end
-	if allocatedMasteryTypes["Life Mastery"] and allocatedMasteryTypes["Life Mastery"] > 0 then
-		modDB:NewMod("Multiplier:AllocatedLifeMastery", "BASE", allocatedMasteryTypes["Life Mastery"])
-	end
-	if allocatedTattooTypes then
-		for type, count in pairs(allocatedTattooTypes) do
-			env.modDB.multipliers[type] = count
-		end
-	end
+	calcs.addAllocatedNodeCountMods(modDB, env.allocatedNodeCounts)
 
 	-- Build and merge item modifiers, and create list of radius jewels
 	if not accelerate.requirementsItems then
@@ -848,7 +1178,7 @@ function calcs.initEnv(build, mode, override, specEnv)
 					t_insert(env.grantedSkillsItems, grantedSkill)
 				end
 			end
-			if item and item.baseModList and item.baseModList:Flag(nil, "CanExplode") then
+			if item and item.baseModList and calcs.observedModList(env, item.baseModList):Flag(nil, "CanExplode") then
 				t_insert(env.explodeSources, item)
 			end
 			if slot.weaponSet and slot.weaponSet ~= (build.itemsTab.activeItemSet.useSecondWeaponSet and 2 or 1) then
@@ -1036,7 +1366,7 @@ function calcs.initEnv(build, mode, override, specEnv)
 		-- Wickerman slots follow ordinary equipment. Collect their bonus modifiers
 		-- before scaling gloves/boots so the result does not depend on slot order.
 		-- Glove/boot bonus scaling must include Custom Modifiers and Wickerman items as well as passive nodes.
-		local equipmentBonusModDB = new("ModDB"):ModDB(env.initialNodeModDB)
+		local equipmentBonusModDB = calcs.createModDB(env.initialNodeModDB, env.queryObserver)
 		equipmentBonusModDB:AddList(build.configTab.modList)
 		for _, item in pairs(items) do
 			if item.type == "Viscera" then
@@ -1101,7 +1431,7 @@ function calcs.initEnv(build, mode, override, specEnv)
 				env.player.itemList[slotName] = item
 				-- Merge mods for this item
 				local srcList = item.modList or (item.slotModList and item.slotModList[slot.slotNum]) or {}
-				if item.requirements and not accelerate.requirementsItems then
+				if env.requirementsTableItems and item.requirements and not accelerate.requirementsItems then
 					t_insert(env.requirementsTableItems, {
 						source = "Item",
 						sourceItem = item,
@@ -1132,7 +1462,7 @@ function calcs.initEnv(build, mode, override, specEnv)
 				end
 				if item.type == "Shield" and env.allocNodes[45175] and env.allocNodes[45175].dn == "Necromantic Aegis" then
 					-- Special handling for Necromantic Aegis
-					env.aegisModList = new("ModList"):ModList()
+					env.aegisModList = calcs.newModList(env)
 					for _, mod in ipairs(srcList) do
 						-- Filter out mods that apply to socketed gems, or which add supports
 						local add = true
@@ -1185,7 +1515,7 @@ function calcs.initEnv(build, mode, override, specEnv)
 					end
 				elseif slotName == "Weapon 1" and item.name == "The Iron Mass, Gladius" then
 					-- Special handling for The Iron Mass
-					env.theIronMass = new("ModList"):ModList()
+					env.theIronMass = calcs.newModList(env)
 					for _, mod in ipairs(srcList) do
 						-- Filter out mods that apply to socketed gems, or which add supports
 						local add = true
@@ -1203,7 +1533,7 @@ function calcs.initEnv(build, mode, override, specEnv)
 					end
 				elseif slotName == "Weapon 1" and item.grantedSkills[1] and item.grantedSkills[1].skillId == "UniqueAnimateWeapon" then
 					-- Special handling for The Dancing Dervish
-					env.weaponModList1 = new("ModList"):ModList()
+					env.weaponModList1 = calcs.newModList(env)
 					for _, mod in ipairs(srcList) do
 						-- Filter out mods that apply to socketed gems, or which add supports
 						local add = true
@@ -1259,17 +1589,17 @@ function calcs.initEnv(build, mode, override, specEnv)
 						end
 					end
 				elseif item.type == "Quiver" and (items["Weapon 1"] and items["Weapon 1"].name:match("Widowhail") or env.initialNodeModDB:Sum("INC", nil, "EffectOfBonusesFromQuiver") > 0) then
-					local widowHailMod= (1 + (items["Weapon 1"] and items["Weapon 1"].baseModList:Sum("INC", nil, "EffectOfBonusesFromQuiver") + env.initialNodeModDB:Sum("INC", nil, "EffectOfBonusesFromQuiver") or 100) / 100)
+					local widowHailMod= (1 + (items["Weapon 1"] and calcs.observedModList(env, items["Weapon 1"].baseModList):Sum("INC", nil, "EffectOfBonusesFromQuiver") + env.initialNodeModDB:Sum("INC", nil, "EffectOfBonusesFromQuiver") or 100) / 100)
 					scale = scale * widowHailMod
 					env.modDB:NewMod("WidowHailMultiplier", "BASE", widowHailMod, "Widowhail")
-					local combinedList = new("ModList"):ModList()
+					local combinedList = calcs.newModList(env)
 					for _, mod in ipairs(srcList) do
 						combinedList:MergeMod(mod)
 					end
 					env.itemModDB:ScaleAddList(combinedList, scale)
 				elseif env.modDB.multipliers["Corrupted" .. item.rarity:gsub("(%a)(%u*)", function(a, b) return a..string.lower(b) end) .. "JewelEffect"] and item.type == "Jewel" and item.corrupted and slot.nodeId and item.base.subType ~= "Charm" and not env.spec.nodes[slot.nodeId].containJewelSocket then
 					scale = scale + env.modDB.multipliers["Corrupted" .. item.rarity:gsub("(%a)(%u*)", function(a, b) return a..string.lower(b) end) .. "JewelEffect"]
-					local combinedList = new("ModList"):ModList()
+					local combinedList = calcs.newModList(env)
 					for _, mod in ipairs(srcList) do
 						combinedList:MergeMod(mod)
 					end	
@@ -1277,11 +1607,11 @@ function calcs.initEnv(build, mode, override, specEnv)
 				-- Apply increased/reduced bonuses from equipped gloves from Custom Modifiers and Wickerman items, as well as passives.
 				elseif item.type == "Gloves" and calcLib.mod(equipmentBonusModDB, nil, "EffectOfBonusesFromGloves") ~=1 then
 					scale = calcLib.mod(equipmentBonusModDB, nil, "EffectOfBonusesFromGloves") - 1
-					local combinedList = new("ModList"):ModList()
+					local combinedList = calcs.newModList(env)
 					for _, mod in ipairs(srcList) do
 						combinedList:MergeMod(mod)
 					end
-					local scaledList = new("ModList"):ModList()
+					local scaledList = calcs.newModList(env)
 					scaledList:ScaleAddList(combinedList, scale)
 					for _, mod in ipairs(scaledList) do
 						combinedList:MergeMod(mod, true)
@@ -1290,11 +1620,11 @@ function calcs.initEnv(build, mode, override, specEnv)
 				-- Apply increased/reduced bonuses from equipped boots from Custom Modifiers and Wickerman items, as well as passives.
 				elseif item.type == "Boots" and calcLib.mod(equipmentBonusModDB, nil, "EffectOfBonusesFromBoots") ~= 1 then
 					scale = calcLib.mod(equipmentBonusModDB, nil, "EffectOfBonusesFromBoots") - 1
-					local combinedList = new("ModList"):ModList()
+					local combinedList = calcs.newModList(env)
 					for _, mod in ipairs(srcList) do
 						combinedList:MergeMod(mod)
 					end
-					local scaledList = new("ModList"):ModList()
+					local scaledList = calcs.newModList(env)
 					scaledList:ScaleAddList(combinedList, scale)
 					for _, mod in ipairs(scaledList) do
 						combinedList:MergeMod(mod, true)
@@ -1341,60 +1671,19 @@ function calcs.initEnv(build, mode, override, specEnv)
 						local key = item.baseName:gsub(" ", "").."Equipped"
 						env.itemModDB.multipliers[key] = (env.itemModDB.multipliers[key] or 0) + 1
 					end
-					-- Calculate socket counts
-					local slotEmptySocketsCount = { R = 0, G = 0, B = 0, W = 0}	
-					local slotGemSocketsCount = 0
-					local socketedGems = { }
-					-- Loop through socket groups to calculate number of socketed gems
-					for _, socketGroup in ipairs(env.build.skillsTab.socketGroupList) do
-						if (not socketGroup.source and socketGroup.enabled and socketGroup.slot and socketGroup.slot == slotName and socketGroup.gemList) then
-							for _, gem in ipairs(socketGroup.gemList) do
-								if (gem.gemData and gem.enabled) then
-									t_insert(socketedGems, gem)
-								end
-							end
-						end
-					end
-					for i, socket in ipairs(item.sockets) do
-						-- Check socket color to ignore abyssal sockets
-						if socket.color == 'R' or socket.color == 'B' or socket.color == 'G' or socket.color == 'W' then
-							slotGemSocketsCount = slotGemSocketsCount + 1
-							-- loop through sockets indexes that are greater than number of socketed gems
-							if i > #socketedGems then
-								slotEmptySocketsCount[socket.color] = slotEmptySocketsCount[socket.color] + 1
-							end
-						end
-					end
-					local socketedColours = { R = 0, G = 0, B = 0 }
-					local socketedSkillGems = 0
-					-- Only gems that fit in the item's sockets contribute to multipliers
-					for i = 1, math.min(slotGemSocketsCount, #socketedGems) do
-						local tags = socketedGems[i].gemData.tags
-						if tags and not tags.support then
-							socketedSkillGems = socketedSkillGems + 1
-						end
-						if tags and tags.strength then
-							socketedColours.R = socketedColours.R + 1
-						end
-						if tags and tags.dexterity then
-							socketedColours.G = socketedColours.G + 1
-						end
-						if tags and tags.intelligence then
-							socketedColours.B = socketedColours.B + 1
-						end
-					end
-					env.itemModDB.multipliers["SocketedGemsIn" .. slotName] = math.min(slotGemSocketsCount, #socketedGems)
-					env.itemModDB.multipliers["SocketedRedGemsIn" .. slotName] = socketedColours.R
-					env.itemModDB.multipliers["SocketedGreenGemsIn" .. slotName] = socketedColours.G
-					env.itemModDB.multipliers["SocketedBlueGemsIn" .. slotName] = socketedColours.B
-					env.itemModDB.multipliers["SocketedSkillGemsIn" .. slotName] = socketedSkillGems
-					env.itemModDB.multipliers["EmptySocketIn" .. slotName] = math.min(slotGemSocketsCount, slotEmptySocketsCount.R + slotEmptySocketsCount.G + slotEmptySocketsCount.B + slotEmptySocketsCount.W)
-					env.itemModDB.multipliers.EmptyRedSocketsInAnySlot = (env.itemModDB.multipliers.EmptyRedSocketsInAnySlot or 0) + slotEmptySocketsCount.R
-					env.itemModDB.multipliers.EmptyGreenSocketsInAnySlot = (env.itemModDB.multipliers.EmptyGreenSocketsInAnySlot or 0) + slotEmptySocketsCount.G
-					env.itemModDB.multipliers.EmptyBlueSocketsInAnySlot = (env.itemModDB.multipliers.EmptyBlueSocketsInAnySlot or 0) + slotEmptySocketsCount.B
-					env.itemModDB.multipliers.EmptyWhiteSocketsInAnySlot = (env.itemModDB.multipliers.EmptyWhiteSocketsInAnySlot or 0) + slotEmptySocketsCount.W
+					local filled, colours, active, empty, overflow = countSocketedGems(env, slotName, item)
+					env.itemModDB.multipliers["SocketedGemsIn" .. slotName] = filled
+					env.itemModDB.multipliers["SocketedRedGemsIn" .. slotName] = colours.R
+					env.itemModDB.multipliers["SocketedGreenGemsIn" .. slotName] = colours.G
+					env.itemModDB.multipliers["SocketedBlueGemsIn" .. slotName] = colours.B
+					env.itemModDB.multipliers["SocketedSkillGemsIn" .. slotName] = active
+					env.itemModDB.multipliers["EmptySocketIn" .. slotName] = empty.R + empty.G + empty.B + empty.W
+					env.itemModDB.multipliers.EmptyRedSocketsInAnySlot = (env.itemModDB.multipliers.EmptyRedSocketsInAnySlot or 0) + empty.R
+					env.itemModDB.multipliers.EmptyGreenSocketsInAnySlot = (env.itemModDB.multipliers.EmptyGreenSocketsInAnySlot or 0) + empty.G
+					env.itemModDB.multipliers.EmptyBlueSocketsInAnySlot = (env.itemModDB.multipliers.EmptyBlueSocketsInAnySlot or 0) + empty.B
+					env.itemModDB.multipliers.EmptyWhiteSocketsInAnySlot = (env.itemModDB.multipliers.EmptyWhiteSocketsInAnySlot or 0) + empty.W
 					-- Warn if socketed gems over socket limit
-					if #socketedGems > slotGemSocketsCount then
+					if overflow then
 						env.itemWarnings.socketLimitWarning = env.itemWarnings.socketLimitWarning or { }
 						t_insert(env.itemWarnings.socketLimitWarning, slotName)
 					end
@@ -1463,15 +1752,17 @@ function calcs.initEnv(build, mode, override, specEnv)
 		env.modDB:AddList(modList)
 		env.explodeSources = tableConcat(explodeSources, env.explodeSources)
 	end
-	if not override or (override and not override.extraJewelFuncs) then
-		override = override or {}
-		override.extraJewelFuncs = new("ModList"):ModList()
-		override.extraJewelFuncs.actor = env.player
-		for _, mod in ipairs(env.modDB:Tabulate("LIST", nil, "ExtraJewelFunc")) do
-			override.extraJewelFuncs:AddMod(mod.mod)
-		end
-		if #override.extraJewelFuncs > 0 then
-			return calcs.initEnv(build, mode, override, specEnv)
+	-- Only a real radius function needs a second setup pass. An empty
+	-- list would keep the previous actor alive through the override.
+	if not accelerate.nodeAlloc and not override.extraJewelFuncs then
+		local extra = env.modDB:Tabulate("LIST", nil, "ExtraJewelFunc")
+		if extra[1] then
+			override.extraJewelFuncs = calcs.newModList(env)
+			override.extraJewelFuncs.actor = env.player
+			for _, mod in ipairs(extra) do
+				override.extraJewelFuncs:AddMod(mod.mod)
+			end
+			return calcs.initEnv(build, mode, override, specEnv, queryObserver)
 		end
 	end
 
@@ -1489,7 +1780,7 @@ function calcs.initEnv(build, mode, override, specEnv)
 	-- Merge Granted Skills Tables
 	env.grantedSkills = tableConcat(env.grantedSkillsNodes, env.grantedSkillsItems)
 	-- Create skill groups for influence-gated curses entered in Custom Modifiers, just like item-granted curses.
-	for _, skill in ipairs(build.configTab.modList:List(nil, "ExtraSkill")) do
+	for _, skill in ipairs(calcs.observedModList(env, build.configTab.modList):List(nil, "ExtraSkill")) do
 		if skill.itemRequirement and env.data.skills[skill.skillId] then
 			local grantedSkill = copyTable(skill)
 			grantedSkill.source = "Config"
@@ -1651,6 +1942,21 @@ function calcs.initEnv(build, mode, override, specEnv)
 			env.mainSocketGroup = build.mainSocketGroup
 		end
 
+		-- Only immutable game data can outlive a candidate. Resolve the current
+		-- modifier buckets, socket colours and gem instances on every pass.
+		local skillPrep
+		if env.reportCache and not env.queryObserver and mode == "CALCULATOR" then
+			skillPrep = env.reportCache.skillPrep
+			if not skillPrep then
+				skillPrep = { gemTypes = { }, stats = { } }
+				env.reportCache.skillPrep = skillPrep
+			end
+		end
+		-- Slot-only lookups are also safe for ordinary comparisons without a report cache.
+		-- Observed passes still need to record each socket dependency.
+		local slotProperties = mode == "CALCULATOR" and not env.queryObserver
+			and (env.reportCache or override.addNodes or override.removeNodes) and hasOnlySlotProperties(env.modDB) and { }
+
 		-- Process supports and put them into the correct buckets
 		env.crossLinkedSupportGroups = {}
 		for _, mod in ipairs(env.modDB:Tabulate("LIST", nil, "LinkedSupport")) do
@@ -1659,7 +1965,7 @@ function calcs.initEnv(build, mode, override, specEnv)
 		end
 
 		local supportLists = { }
-		local groupCfgList = { }
+		local cfgByGroup = { }
 		local processedSockets = {}
 		local socketIndexByGem = {}
 		local slotSocketedCounts = {}
@@ -1686,21 +1992,21 @@ function calcs.initEnv(build, mode, override, specEnv)
 			if index == env.mainSocketGroup or (group.enabled and group.slotEnabled) then
 				local isTreeSkill = not group.slot and group.source and group.source:lower():find("tree")
 				local slotName = group.slot and group.slot:gsub(" Swap", "") or (isTreeSkill and "Passive Tree") or nil
-				groupCfgList[slotName or "noSlot"] = groupCfgList[slotName or "noSlot"] or {}
-				groupCfgList[slotName or "noSlot"][group] = groupCfgList[slotName or "noSlot"][group] or {
-					slotName = slotName,
-					propertyModList = env.modDB:Tabulate("LIST", {slotName = slotName}, "GemProperty")
-				}
-				local groupCfg = groupCfgList[slotName or "noSlot"][group]
-				local propertyModList = groupCfg.propertyModList
-				local targetListList = {}
-				if groupCfg.slotName then
-					supportLists[groupCfg.slotName] = supportLists[groupCfg.slotName] or {}
-					supportLists[groupCfg.slotName][group] = supportLists[groupCfg.slotName][group] or {}
-					t_insert(targetListList, supportLists[groupCfg.slotName][group])
+				-- Groups can share a slot but still have separate gem counts and sockets.
+				local groupCfg = { slotName = slotName }
+				groupCfg.propertyModList = slotProperties and slotProperties[slotName or false]
+					or env.modDB:Tabulate("LIST", groupCfg, "GemProperty")
+				if slotProperties then
+					slotProperties[slotName or false] = groupCfg.propertyModList
+				end
+				cfgByGroup[group] = groupCfg
+				-- Supports are also looked up by slot for item skills and cross-linked groups.
+				local targetList = { }
+				if slotName then
+					supportLists[slotName] = supportLists[slotName] or {}
+					supportLists[slotName][group] = targetList
 				else
-					supportLists[group] = supportLists[group] or {}
-					t_insert(targetListList, supportLists[group])
+					supportLists[group] = targetList
 				end
 
 				local function addExtraSupports(value, grantedEffect, level)
@@ -1720,16 +2026,14 @@ function calcs.initEnv(build, mode, override, specEnv)
 						grantedEffect = fromItemReplacements[grantedEffect]
 					end
 					if grantedEffect then
-						for _, targetList in ipairs(targetListList) do
-							addBestSupport({
-								grantedEffect = grantedEffect,
-								gemData = env.data.gems[env.data.gemForBaseName[grantedEffect.name:lower()] or env.data.gemForBaseName[(grantedEffect.name .. " Support"):lower()]],
-								level = level or value.level,
-								appliesToGrantedSkills = value and value.appliesToGrantedSkills,
-								quality = 0,
-								enabled = true,
-							}, targetList, env.mode)
-						end
+						addBestSupport({
+							grantedEffect = grantedEffect,
+							gemData = env.data.gems[env.data.gemForBaseName[grantedEffect.name:lower()] or env.data.gemForBaseName[(grantedEffect.name .. " Support"):lower()]],
+							level = level or value.level,
+							appliesToGrantedSkills = value and value.appliesToGrantedSkills,
+							quality = 0,
+							enabled = true,
+						}, targetList, env.mode)
 					end
 				end
 
@@ -1781,21 +2085,7 @@ function calcs.initEnv(build, mode, override, specEnv)
 								gemInstance.supportEffect = supportEffect
 							end
 							if gemInstance.gemData then
-								local playerItems = env.player.itemList
-								local socketedIn = playerItems[groupCfg.slotName] and playerItems[groupCfg.slotName].sockets and playerItems[groupCfg.slotName].sockets[gemIndex]
-								supportEffect.gemCfg = copyTable(groupCfg, true)
-								supportEffect.gemCfg.socketColor = socketedIn and socketedIn.color
-								supportEffect.gemCfg.socketNum = gemIndex
-								applyGemMods(supportEffect, socketedIn and env.modDB:Tabulate("LIST", supportEffect.gemCfg, "GemProperty") or propertyModList)
-								gemInstance.reqOverride = supportEffect.req
-								if not processedSockets[gemInstance] then
-									processedSockets[gemInstance] = true
-									applySocketMods(env, gemInstance.gemData, groupCfg, gemIndex, playerItems[groupCfg.slotName] and playerItems[groupCfg.slotName].name)
-									-- Keep track of the gem count for each color socketed in this group
-									groupCfg.intelligenceGems = (groupCfg.intelligenceGems or 0) + (gemInstance.gemData.tags.intelligence and 1 or 0)
-									groupCfg.dexterityGems = (groupCfg.dexterityGems or 0) + (gemInstance.gemData.tags.dexterity and 1 or 0)
-									groupCfg.strengthGems = (groupCfg.strengthGems or 0) + (gemInstance.gemData.tags.strength and 1 or 0)
-								end
+								applySocketedGemMods(env, supportEffect, groupCfg, gemIndex, processedSockets, skillPrep, slotProperties)
 							end
 							-- Validate support gem level in case there is no active skill (and no full calculation)
 							calcLib.validateGemLevel(supportEffect)
@@ -1804,9 +2094,7 @@ function calcs.initEnv(build, mode, override, specEnv)
 							-- support parts of skill gems are still allowed as
 							-- the above only affects support gems.
 							or (gemInstance.gemData and not gemInstance.gemData.grantedEffect.support) then
-								for _, targetList in ipairs(targetListList) do
-									addBestSupport(supportEffect, targetList, env.mode)
-								end
+								addBestSupport(supportEffect, targetList, env.mode)
 							end
 						end
 						if gemInstance.gemData then
@@ -1821,20 +2109,13 @@ function calcs.initEnv(build, mode, override, specEnv)
 		end
 
 		-- Process active skills adding the applicable supports
-		local socketGroupSkillListList = { }
+		local skillsByGroup = { }
 		for index, group in ipairs(build.skillsTab.socketGroupList) do
 			if index == env.mainSocketGroup or (group.enabled and group.slotEnabled) then
-				local isTreeSkill = not group.slot and group.source and group.source:lower():find("tree")
-				local slotName = group.slot and group.slot:gsub(" Swap", "") or (isTreeSkill and "Passive Tree") or nil
-				groupCfgList[slotName or "noSlot"][group] = groupCfgList[slotName or "noSlot"][group] or {
-					slotName = slotName,
-					propertyModList = env.modDB:Tabulate("LIST", {slotName = slotName}, "GemProperty")
-				}
-				local groupCfg = groupCfgList[slotName or "noSlot"][group]
-				local propertyModList = groupCfg.propertyModList
-				socketGroupSkillListList[slotName or "noSlot"] = socketGroupSkillListList[slotName or "noSlot"] or {}
-				socketGroupSkillListList[slotName or "noSlot"][group] = socketGroupSkillListList[slotName or "noSlot"][group] or {}
-				local socketGroupSkillList = socketGroupSkillListList[slotName or "noSlot"][group]
+				local groupCfg = cfgByGroup[group]
+				local slotName = groupCfg.slotName
+				local socketGroupSkillList = { }
+				skillsByGroup[group] = socketGroupSkillList
 				local slotHasActiveSkill = false
 
 				-- Create active skills
@@ -1859,21 +2140,7 @@ function calcs.initEnv(build, mode, override, specEnv)
 									gemData = gemInstance.gemData,
 								}
 								if gemInstance.gemData then
-									local playerItems = env.player.itemList
-									local socketedIn = playerItems[groupCfg.slotName] and playerItems[groupCfg.slotName].sockets and playerItems[groupCfg.slotName].sockets[gemIndex]
-									activeEffect.gemCfg = copyTable(groupCfg, true)
-									activeEffect.gemCfg.socketColor = socketedIn and socketedIn.color
-									activeEffect.gemCfg.socketNum = gemIndex
-									applyGemMods(activeEffect, socketedIn and env.modDB:Tabulate("LIST", activeEffect.gemCfg, "GemProperty") or propertyModList)
-									gemInstance.reqOverride = activeEffect.req
-									if not processedSockets[gemInstance] then
-										processedSockets[gemInstance] = true
-										applySocketMods(env, gemInstance.gemData, groupCfg, gemIndex, playerItems[groupCfg.slotName] and playerItems[groupCfg.slotName].name)
-										-- Keep track of the gem count for each color socketed in this group
-										groupCfg.intelligenceGems = (groupCfg.intelligenceGems or 0) + (gemInstance.gemData.tags.intelligence and 1 or 0)
-										groupCfg.dexterityGems = (groupCfg.dexterityGems or 0) + (gemInstance.gemData.tags.dexterity and 1 or 0)
-										groupCfg.strengthGems = (groupCfg.strengthGems or 0) + (gemInstance.gemData.tags.strength and 1 or 0)
-									end
+									applySocketedGemMods(env, activeEffect, groupCfg, gemIndex, processedSockets, skillPrep, slotProperties)
 								end
 								if env.mode == "MAIN" then
 									gemInstance.displayEffect = activeEffect
@@ -1881,20 +2148,15 @@ function calcs.initEnv(build, mode, override, specEnv)
 								local appliedSupportList = {}
 								if not group.noSupports then
 									appliedSupportList = copyTable(supportLists[group] or supportLists[slotName][group], true)
-									-- add displayGemList for tooltip to display all gems linked to active skills
-									group.displayGemList = copyTable(group.gemList, true)
+									-- Private calculations must still link supports, but do not rebuild live tooltips.
+									if not env.reportCache then
+										group.displayGemList = copyTable(group.gemList, true)
+									end
 									-- if skill granted by unique item, go through all support groups in slot
 									if group.source then 
 										if supportLists[slotName] then
-											-- add socketed supports from other socketGroups
-											for _, otherSocketGroup in ipairs(build.skillsTab.socketGroupList) do
-												if otherSocketGroup.slot and otherSocketGroup.slot == group.slot and not (otherSocketGroup.source and otherSocketGroup.source == group.source) then
-													for _, gem in ipairs(otherSocketGroup.gemList) do
-														if gem.gemData and gem.gemData.grantedEffect and gem.gemData.grantedEffect.support then
-															t_insert(group.displayGemList, gem)
-														end
-													end
-												end
+											if not env.reportCache then
+												addDisplaySupports(build.skillsTab.socketGroupList, group, group.slot, group.source)
 											end
 											for _, supportGroup in pairs(supportLists[slotName]) do
 												for _, supportEffect in ipairs(supportGroup) do
@@ -1907,14 +2169,8 @@ function calcs.initEnv(build, mode, override, specEnv)
 									for crossLinkedSupportSlot, crossLinkedSupportGroup in pairs(env.crossLinkedSupportGroups) do
 										for _, crossLinkedSupportedSlot in ipairs(crossLinkedSupportGroup) do
 											if crossLinkedSupportedSlot == slotName and supportLists[crossLinkedSupportSlot] then
-												for _, otherSocketGroup in ipairs(build.skillsTab.socketGroupList) do 
-													if otherSocketGroup.slot and otherSocketGroup.slot == crossLinkedSupportSlot then 
-														for _, gem in ipairs(otherSocketGroup.gemList) do
-															if gem.gemData and gem.gemData.grantedEffect and gem.gemData.grantedEffect.support then
-																t_insert(group.displayGemList, gem)
-															end
-														end
-													end
+												if not env.reportCache then
+													addDisplaySupports(build.skillsTab.socketGroupList, group, crossLinkedSupportSlot)
 												end
 												for _, supportGroup in pairs(supportLists[crossLinkedSupportSlot]) do
 													for _, supportEffect in ipairs(supportGroup) do
@@ -1934,7 +2190,7 @@ function calcs.initEnv(build, mode, override, specEnv)
 								t_insert(env.player.activeSkillList, activeSkill)
 							end
 						end
-						if gemInstance.gemData and not accelerate.requirementsGems then
+						if env.requirementsTableGems and gemInstance.gemData and not accelerate.requirementsGems then
 							t_insert(env.requirementsTableGems, {
 								source = "Gem",
 								sourceGem = gemInstance,
@@ -1947,7 +2203,7 @@ function calcs.initEnv(build, mode, override, specEnv)
 					end
 				end
 				
-				if not slotHasActiveSkill and group.displayGemList then
+				if not env.reportCache and not slotHasActiveSkill and group.displayGemList then
 					group.displayGemList = nil
 				end
 			end
@@ -1955,17 +2211,9 @@ function calcs.initEnv(build, mode, override, specEnv)
 
 		-- Process calculated active skill lists
 		for index, group in ipairs(build.skillsTab.socketGroupList) do
-			local isTreeSkill = not group.slot and group.source and group.source:lower():find("tree")
-			local slotName = group.slot and group.slot:gsub(" Swap", "") or (isTreeSkill and "Passive Tree") or nil
-			socketGroupSkillListList[slotName or "noSlot"] = socketGroupSkillListList[slotName or "noSlot"] or {}
-			socketGroupSkillListList[slotName or "noSlot"][group] = socketGroupSkillListList[slotName or "noSlot"][group] or {}
-			local socketGroupSkillList = socketGroupSkillListList[slotName or "noSlot"][group]
+			local socketGroupSkillList = skillsByGroup[group] or { }
 			if index == env.mainSocketGroup or (group.enabled and group.slotEnabled) then
-				groupCfgList[slotName or "noSlot"][group] = groupCfgList[slotName or "noSlot"][group] or {
-					slotName = slotName,
-					propertyModList = env.modDB:Tabulate("LIST", {slotName = slotName}, "GemProperty")
-				}
-				local groupCfg = groupCfgList[slotName or "noSlot"][group]
+				local groupCfg = cfgByGroup[group]
 				for _, value in ipairs(env.modDB:List(groupCfg, "GroupProperty")) do
 					env.player.modDB:AddMod(modLib.setSource(value.value, groupCfg.slotName or ""))
 				end
@@ -2014,7 +2262,7 @@ function calcs.initEnv(build, mode, override, specEnv)
 					if grantedEffect and not grantedEffect.support and gemInstance.enabled and grantedEffect.name == "Energy Blade" then
 						override.conditions = override.conditions or { }
 						t_insert(override.conditions, "AffectedByEnergyBlade")
-						return calcs.initEnv(build, mode, override, specEnv)
+						return calcs.initEnv(build, mode, override, specEnv, queryObserver)
 					end
 				end
 			end
@@ -2034,7 +2282,7 @@ function calcs.initEnv(build, mode, override, specEnv)
 
 		-- Build skill modifier lists
 		for _, activeSkill in pairs(env.player.activeSkillList) do
-			calcs.buildActiveSkillModList(env, activeSkill)
+			calcs.buildActiveSkillModList(env, activeSkill, skillPrep and skillPrep.stats)
 		end
 	else
 		-- Wipe skillData and readd required data the rest of the data will be added by the rest of code this stops iterative calculations on skillData not being reset
@@ -2062,8 +2310,9 @@ function calcs.initEnv(build, mode, override, specEnv)
 		end
 	end
 
-	-- Merge Requirements Tables
-	env.requirementsTable = tableConcat(env.requirementsTableItems, env.requirementsTableGems)
+	if env.requirementsTableItems then
+		env.requirementsTable = tableConcat(env.requirementsTableItems, env.requirementsTableGems)
+	end
 
 	return env, cachedPlayerDB, cachedEnemyDB, cachedMinionDB
 end

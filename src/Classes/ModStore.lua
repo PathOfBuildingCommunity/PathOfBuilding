@@ -35,9 +35,11 @@ end })
 ---@field source string?
 
 ---@class ModStore
+---@field queryObserver table? Calculation-local, sealed after observation.
 local ModStoreClass = newClass("ModStore")
 
-function ModStoreClass:ModStore(parent)
+function ModStoreClass:ModStore(parent, queryObserver)
+	self.queryObserver = queryObserver or (parent and parent.queryObserver) or false
 	self.parent = parent or false
 	self.actor = parent and parent.actor or { }
 	self.multipliers = { }
@@ -170,6 +172,9 @@ function ModStoreClass:Sum(modType, cfg, ...)
 		keywordFlags = cfg.keywordFlags or 0
 		source = cfg.source
 	end
+	if self.queryObserver and self.queryObserver.active then
+		self.queryObserver:Query(modType, flags, keywordFlags, source, ...)
+	end
 	return self:SumInternal(self, modType, cfg, flags, keywordFlags, source, ...)
 end
 
@@ -184,6 +189,9 @@ function ModStoreClass:More(cfg, ...)
 		keywordFlags = cfg.keywordFlags or 0
 		source = cfg.source
 	end
+	if self.queryObserver and self.queryObserver.active then
+		self.queryObserver:Query("MORE", flags, keywordFlags, source, ...)
+	end
 	return self:MoreInternal(self, cfg, flags, keywordFlags, source, ...)
 end
 
@@ -194,6 +202,9 @@ function ModStoreClass:Flag(cfg, ...)
 		flags = cfg.flags or 0
 		keywordFlags = cfg.keywordFlags or 0
 		source = cfg.source
+	end
+	if self.queryObserver and self.queryObserver.active then
+		self.queryObserver:Query("FLAG", flags, keywordFlags, source, ...)
 	end
 	return self:FlagInternal(self, cfg, flags, keywordFlags, source, ...)
 end
@@ -209,6 +220,9 @@ function ModStoreClass:Override(cfg, ...)
 		keywordFlags = cfg.keywordFlags or 0
 		source = cfg.source
 	end
+	if self.queryObserver and self.queryObserver.active then
+		self.queryObserver:Query("OVERRIDE", flags, keywordFlags, source, ...)
+	end
 	return self:OverrideInternal(self, cfg, flags, keywordFlags, source, ...)
 end
 
@@ -222,6 +236,9 @@ function ModStoreClass:List(cfg, ...)
 		flags = cfg.flags or 0
 		keywordFlags = cfg.keywordFlags or 0
 		source = cfg.source
+	end
+	if self.queryObserver and self.queryObserver.active then
+		self.queryObserver:Query("LIST", flags, keywordFlags, source, ...)
 	end
 	local result = { }
 	self:ListInternal(self, result, cfg, flags, keywordFlags, source, ...)
@@ -239,6 +256,9 @@ function ModStoreClass:Tabulate(modType, cfg, ...)
 		flags = cfg.flags or 0
 		keywordFlags = cfg.keywordFlags or 0
 		source = cfg.source
+	end
+	if self.queryObserver and self.queryObserver.active then
+		self.queryObserver:Query(modType, flags, keywordFlags, source, ...)
 	end
 	local result = { }
 	self:TabulateInternal(self, result, modType, cfg, flags, keywordFlags, source, ...)
@@ -282,6 +302,9 @@ function ModStoreClass:HasMod(modType, cfg, ...)
 		flags = cfg.flags or 0
 		keywordFlags = cfg.keywordFlags or 0
 		source = cfg.source
+	end
+	if self.queryObserver and self.queryObserver.active then
+		self.queryObserver:Query(modType, flags, keywordFlags, source, ...)
 	end
 	return self:HasModInternal(modType, flags, keywordFlags, source, ...)
 end
@@ -758,43 +781,44 @@ function ModStoreClass:EvalMod(mod, cfg, globalLimits)
 		elseif tag.type == "SocketedIn" then
 			if not cfg or (not tag.slotName and not tag.keyword and not tag.socketColor) then
 				return
-			else
-				local function isValidSocket(sockets, targetSocket)
-					for _, val in ipairs(sockets) do
-						if val == targetSocket then
-							return true
+			end
+			-- A negated tag requires each individual check to fail.
+			local expected = not tag.neg
+			if tag.slotName and (tag.slotName == cfg.slotName) ~= expected then
+				return
+			end
+			if tag.keyword then
+				local matches = cfg.skillGem and calcLib.gemIsType(cfg.skillGem, tag.keyword)
+				if (not not matches) ~= expected then
+					return
+				end
+			elseif tag.socketColor and tag.sockets ~= "all" and (tag.socketColor == cfg.socketColor) ~= expected then
+				return
+			end
+			if tag.sockets then
+				local matches
+				if type(tag.sockets) == "table" and cfg.socketNum then
+					matches = false
+					for _, socket in ipairs(tag.sockets) do
+						if socket == cfg.socketNum then
+							matches = true
+							break
 						end
 					end
-					return false
-				end
-
-				local match = {}
-				if tag.slotName then
-					match["slotName"] = (tag.slotName == cfg.slotName) or false
-				end
-				if tag.keyword then
-					match["keyword"] = (cfg.skillGem and calcLib.gemIsType(cfg.skillGem, tag.keyword)) or false
-				elseif tag.socketColor and tag.sockets ~= "all" then -- the all socket tag inherently checks for the correct color
-					match["socketColor"] = (tag.socketColor == cfg.socketColor) or false
-				end
-				if tag.sockets then
-					local targetAtrColor = tag.socketColor == "R" and "strengthGems" or tag.socketColor == "G" and "dexterityGems" or tag.socketColor == "B" and "intelligenceGems"
-					local count = cfg[targetAtrColor] or 0
+				elseif tag.sockets == "all" or type(tag.sockets) == "number" then
+					local targetAttr = tag.socketColor == "R" and "strengthGems" or tag.socketColor == "G" and "dexterityGems" or tag.socketColor == "B" and "intelligenceGems"
+					local count = cfg[targetAttr] or 0
 					if tag.sockets == "all" then
 						local total = (cfg.intelligenceGems or 0) + (cfg.dexterityGems or 0) + (cfg.strengthGems or 0)
-						match["sockets"] = (total == count) and (total > 0) or false
-					elseif type(tag.sockets) == "table" and cfg.socketNum then
-						match["sockets"] = (isValidSocket(tag.sockets, cfg.socketNum)) or false
-					elseif type(tag.sockets) == "number" then
-						match["sockets"] = (count < tag.sockets) or false
+						matches = total == count and total > 0
 					else
-						return
+						matches = count < tag.sockets
 					end
+				else
+					return
 				end
-				for _, v in pairs(match) do
-					if (not tag.neg and not v) or (tag.neg and v) then
-						return
-					end
+				if matches ~= expected then
+					return
 				end
 			end
 		elseif tag.type == "SkillName" then
@@ -953,8 +977,11 @@ function ModStoreClass:EvalMod(mod, cfg, globalLimits)
 	end
 
 	-- Apply global limits
+	if not globalLimits then
+		return value
+	end
 	for _, tag in ipairs(mod) do
-		if globalLimits and tag.globalLimit and tag.globalLimitKey then
+		if tag.globalLimit and tag.globalLimitKey then
 			value = value or 0
 			globalLimits[tag.globalLimitKey] = globalLimits[tag.globalLimitKey] or 0
 			if globalLimits[tag.globalLimitKey] + value > tag.globalLimit then

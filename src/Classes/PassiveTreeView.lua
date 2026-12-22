@@ -20,6 +20,15 @@ local JEWEL_RADIUS_TINT_COMPARE_ONLY = { 0, 1, 0, 0.7 }
 
 local gemTooltip = require("Classes.GemTooltip")
 
+local function heatMapIntensity(value, maximum)
+	-- The first frames, or a stat with no improvements, have no scale yet.
+	if maximum > 0 and maximum < math.huge then
+		return (m_max(value or 0, 0) / maximum * 1.5) ^ 0.5
+	end
+	-- An increase from zero DPS can give an infinite relative score.
+	return maximum == math.huge and value == maximum and 1.5 ^ 0.5 or 0
+end
+
 local function isAbyssConquered(node)
 	local conqueror = node and node.conqueredBy and node.conqueredBy.conqueror
 	return conqueror and conqueror.type and conqueror.type:match("^abyss_")
@@ -204,7 +213,6 @@ end
 function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 	local spec = build.spec
 	local tree = spec.tree
-
 	local cursorX, cursorY = GetCursorPos()
 	local mOver = cursorX >= viewPort.x and cursorX < viewPort.x + viewPort.width and cursorY >= viewPort.y and cursorY < viewPort.y + viewPort.height
 	
@@ -219,7 +227,12 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 					self.dragX, self.dragY = cursorX, cursorY
 				end
 			elseif event.key == "p" then
-				self.showHeatMap = not self.showHeatMap
+				if build.treeTab and build.treeTab.viewer == self then
+					-- The main tree also owns a report and a running calculation.
+					build.treeTab.controls.treeHeatMap.changeFunc(not self.showHeatMap)
+				else
+					self.showHeatMap = not self.showHeatMap
+				end
 			elseif event.key == "d" and IsKeyDown("CTRL") then
 				self.showStatDifferences = not self.showStatDifferences
 			elseif event.key == "c" and IsKeyDown("CTRL") and self.hoverNode and self.hoverNode.type ~= "Socket" then
@@ -295,6 +308,13 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 	local function screenToTree(x, y)
 		return (x - offsetX) / scale,
 				(y - offsetY) / scale
+	end
+	local clipConnectors = self.zoom >= 2 and scale > 0
+	local screenLeft, screenTop, screenRight, screenBottom
+	if clipConnectors then
+		local screenWidth, screenHeight = GetVirtualScreenSize()
+		screenLeft, screenTop = screenToTree(0, 0)
+		screenRight, screenBottom = screenToTree(screenWidth, screenHeight)
 	end
 
 	if IsKeyDown("SHIFT") then
@@ -717,6 +737,14 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 
 		-- Convert vertex coordinates to screen-space and add them to the coordinate array
 		local vert = connector.vert[state]
+		-- The four vertices also enclose curved connectors and their frame padding.
+		if clipConnectors
+			and (m_max(vert[1], vert[3], vert[5], vert[7]) < screenLeft
+				or m_min(vert[1], vert[3], vert[5], vert[7]) > screenRight
+				or m_max(vert[2], vert[4], vert[6], vert[8]) < screenTop
+				or m_min(vert[2], vert[4], vert[6], vert[8]) > screenBottom) then
+			return
+		end
 		connector.c[1], connector.c[2] = treeToScreen(vert[1], vert[2])
 		connector.c[3], connector.c[4] = treeToScreen(vert[3], vert[4])
 		connector.c[5], connector.c[6] = treeToScreen(vert[5], vert[6])
@@ -791,7 +819,7 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 
 	if self.showHeatMap then
 		-- Build the power numbers if needed
-		build.calcsTab:BuildPower()
+		build.calcsTab:BuildPower(self.dragging or #inputEvents > 0)
 		self.heatMapStat = build.calcsTab.powerStat
 	end
 
@@ -932,8 +960,7 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 			if not isAlloc and node.type ~= "ClassStart" and node.type ~= "AscendClassStart" then
 				if self.heatMapStat and self.heatMapStat.stat then
 					-- Calculate color based on a single stat
-					local stat = m_max(node.power.singleStat or 0, 0)
-					local statCol = (stat / build.calcsTab.powerMax.singleStat * 1.5) ^ 0.5
+					local statCol = heatMapIntensity(node.power.singleStat, build.calcsTab.powerMax.singleStat)
 					if main.nodePowerTheme == "RED/BLUE" then
 						SetDrawColor(statCol, 0, 0)
 					elseif main.nodePowerTheme == "RED/GREEN" then
@@ -943,10 +970,8 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 					end
 				else
 					-- Calculate color based on DPS and defensive powers
-					local offence = m_max(node.power.offence or 0, 0)
-					local defence = m_max(node.power.defence or 0, 0)
-					local dpsCol = (offence / build.calcsTab.powerMax.offence * 1.5) ^ 0.5
-					local defCol = (defence / build.calcsTab.powerMax.defence * 1.5) ^ 0.5
+					local dpsCol = heatMapIntensity(node.power.offence, build.calcsTab.powerMax.offence)
+					local defCol = heatMapIntensity(node.power.defence, build.calcsTab.powerMax.defence)
 					local mixCol = (m_max(dpsCol - 0.5, 0) + m_max(defCol - 0.5, 0)) / 2
 					if main.nodePowerTheme == "RED/BLUE" then
 						SetDrawColor(dpsCol, mixCol, defCol)

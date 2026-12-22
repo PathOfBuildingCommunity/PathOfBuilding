@@ -24,6 +24,7 @@
     * **CalcBreakdownControl.lua**
     * **CalcSectionControl.lua**
     * **CalcsTab.lua**
+        See [Node Power and the Power Report](powerReport.md) for calculation flow, cache lifetimes and benchmarks.
     * **CheckBoxControl.lua**
     * **ConfigTab.lua**
     * **Control.lua**

@@ -49,11 +49,30 @@ local function mergeLevelMod(modList, mod, value)
 	end
 end
 
+-- Only keep the last numeric stat table for each static granted effect.
+-- A call that applies extra stats builds its own writable table.
+local function getSkillStats(env, effect, cache)
+	local granted = effect.grantedEffect
+	if not cache or env.data.skills[granted.id] ~= granted then
+		return calcLib.buildSkillInstanceStats(effect, granted)
+	end
+	local entry = cache[granted]
+	if not entry then
+		entry = { }
+		cache[granted] = entry
+	elseif entry.level == effect.level and entry.quality == effect.quality and entry.actorLevel == effect.actorLevel then
+		return entry.stats
+	end
+	entry.level, entry.quality, entry.actorLevel = effect.level, effect.quality, effect.actorLevel
+	entry.stats = calcLib.buildSkillInstanceStats(effect, granted)
+	return entry.stats
+end
+
 -- Merge skill modifiers with given mod list
-function calcs.mergeSkillInstanceMods(env, modList, skillEffect, extraStats)
+function calcs.mergeSkillInstanceMods(env, modList, skillEffect, extraStats, statsCache)
 	calcLib.validateGemLevel(skillEffect)
 	local grantedEffect = skillEffect.grantedEffect	
-	local stats = calcLib.buildSkillInstanceStats(skillEffect, grantedEffect)
+	local stats = getSkillStats(env, skillEffect, (not extraStats or not extraStats[1]) and statsCache)
 	if extraStats and extraStats[1] then
 		for _, stat in pairs(extraStats) do
 			stats[stat.key] = (stats[stat.key] or 0) + stat.value
@@ -120,10 +139,12 @@ function calcs.createActiveSkill(activeEffect, supportList, actor, socketGroup, 
 	end
 
 	for index, supportEffect in ipairs(supportList) do
-		-- Pass 1: Add skill types from compatible supports
+		-- Pass 1 only adds skill types. Other supports are checked in pass 2
+		-- after all added types are available.
 		if supportEffect.grantedEffect.support then
-			if calcLib.canGrantedEffectSupportActiveSkill(supportEffect.grantedEffect, activeSkill, nil, supportEffect.appliesToGrantedSkills) then
-				for _, skillType in pairs(supportEffect.grantedEffect.addSkillTypes) do
+			local addedTypes = supportEffect.grantedEffect.addSkillTypes
+			if addedTypes and next(addedTypes) and calcLib.canGrantedEffectSupportActiveSkill(supportEffect.grantedEffect, activeSkill, nil, supportEffect.appliesToGrantedSkills) then
+				for _, skillType in pairs(addedTypes) do
 					activeSkill.skillTypes[skillType] = true
 				end
 			end
@@ -188,11 +209,15 @@ function calcs.copyActiveSkill(env, mode, skill)
 	end
 
 	local newSkill = calcs.createActiveSkill(activeEffect, skill.supportList, skill.actor, skill.socketGroup, skill.summonSkill)
-	local newEnv, _, _, _ = calcs.initEnv(env.build, mode, env.override)
-	calcs.buildActiveSkillModList(newEnv, newSkill)
+	-- The copied skill needs its own environment, but never a base snapshot
+	-- for another pass. Preserve private report setup for the same override.
+	local setup = { skipBaseSnapshot = true, reportCache = env.reportCache }
+	local newEnv = calcs.initEnv(env.build, mode, env.override, setup, env.queryObserver)
+	local prep = newEnv.reportCache and newEnv.reportCache.skillPrep
+	calcs.buildActiveSkillModList(newEnv, newSkill, prep and prep.stats)
 	newSkill.skillModList = new("ModList"):ModList(newSkill.baseSkillModList)
 	if newSkill.minion then
-		newSkill.minion.modDB = new("ModDB"):ModDB()
+		newSkill.minion.modDB = new("ModDB"):ModDB(nil, env.queryObserver)
 		newSkill.minion.modDB.actor = newSkill.minion
 		calcs.createMinionSkills(env, newSkill)
 		newSkill.skillPartName = newSkill.minion.mainSkill.activeEffect.grantedEffect.name
@@ -257,7 +282,7 @@ local function getWeaponFlags(env, weaponData, weaponTypes)
 end
 
 -- Build list of modifiers for given active skill
-function calcs.buildActiveSkillModList(env, activeSkill)
+function calcs.buildActiveSkillModList(env, activeSkill, statsCache)
 	local skillTypes = activeSkill.skillTypes
 	local skillFlags = activeSkill.skillFlags
 	local activeEffect = activeSkill.activeEffect
@@ -384,7 +409,7 @@ function calcs.buildActiveSkillModList(env, activeSkill)
 	end
 
 	-- Apply stat-map flagged skill flags.
-	for stat, statValue in pairs(calcLib.buildSkillInstanceStats(activeEffect, activeGrantedEffect)) do
+	for stat, statValue in pairs(getSkillStats(env, activeEffect, statsCache)) do
 		local map = activeGrantedEffect.statMap[stat]
 		if statValue ~= 0 and map and map.skillFlag then
 			skillFlags[map.skillFlag] = true
@@ -525,7 +550,7 @@ function calcs.buildActiveSkillModList(env, activeSkill)
 	end
 
 	-- Initialise skill modifier list
-	local skillModList = new("ModList"):ModList(activeSkill.actor.modDB)
+	local skillModList = calcs.createModList(activeSkill.actor.modDB, env.queryObserver)
 	activeSkill.skillModList = skillModList
 	activeSkill.baseSkillModList = skillModList
 	
@@ -554,7 +579,7 @@ function calcs.buildActiveSkillModList(env, activeSkill)
 	-- Add support gem modifiers to skill mod list
 	for _, skillEffect in pairs(activeSkill.effectList) do
 		if skillEffect.grantedEffect.support then
-			calcs.mergeSkillInstanceMods(env, skillModList, skillEffect)
+			calcs.mergeSkillInstanceMods(env, skillModList, skillEffect, nil, statsCache)
 			local level = skillEffect.grantedEffect.levels[skillEffect.level]
 			if level.manaMultiplier then
 				skillModList:NewMod("SupportManaMultiplier", "MORE", level.manaMultiplier, skillEffect.grantedEffect.modSource)
@@ -584,35 +609,40 @@ function calcs.buildActiveSkillModList(env, activeSkill)
 		end
 	end
 
-	-- Apply gem/quality modifiers from support gems
-	skillModList:NewMod("GemLevel", "BASE", activeSkill.activeEffect.srcInstance and activeSkill.activeEffect.srcInstance.level or activeSkill.activeEffect.level, "Max Level")
-	skillModList:NewMod("GemQuality", "BASE", activeSkill.activeEffect.srcInstance and activeSkill.activeEffect.srcInstance.quality or activeSkill.activeEffect.quality, "Max Quality")
-	-- matching socket bonus
-	if (activeSkill.activeEffect.socketQuality or 0) > 0 then
-		skillModList:NewMod("GemSocketQuality", "BASE", activeSkill.activeEffect.socketQuality, "Socket Quality")
+	-- These source modifiers feed the gem breakdown only. Reports still
+	-- need the actual level and quality, including support bonuses below.
+	if not env.reportCache then
+		skillModList:NewMod("GemLevel", "BASE", activeSkill.activeEffect.srcInstance and activeSkill.activeEffect.srcInstance.level or activeSkill.activeEffect.level, "Max Level")
+		skillModList:NewMod("GemQuality", "BASE", activeSkill.activeEffect.srcInstance and activeSkill.activeEffect.srcInstance.quality or activeSkill.activeEffect.quality, "Max Quality")
+		if (activeSkill.activeEffect.socketQuality or 0) > 0 then
+			skillModList:NewMod("GemSocketQuality", "BASE", activeSkill.activeEffect.socketQuality, "Socket Quality")
+		end
 	end
 	for _, supportProperty in ipairs(skillModList:Tabulate("LIST", activeSkill.skillCfg, "SupportedGemProperty")) do
 		local value = supportProperty.value
 		if value.keyword == "grants_active_skill" and activeSkill.activeEffect.gemData and not activeSkill.activeEffect.gemData.tags.support  then
-			-- Save level and quality increases for use in tooltips
-			if value.key == "quality" then
-				activeEffect.supportQuality = (activeEffect.supportQuality or 0) + value.value
-			elseif value.key == "level" then
-				activeEffect.supportLevel = (activeEffect.supportLevel or 0) + value.value
-			end
 			activeEffect[value.key] = activeEffect[value.key] + value.value
-			skillModList:NewMod("GemSupport".. value.key:gsub("^%l", string.upper), "BASE", value.value, supportProperty.mod.source, #supportProperty.mod > 0 and supportProperty.mod[1] or nil)
+			if not env.reportCache then
+				if value.key == "quality" then
+					activeEffect.supportQuality = (activeEffect.supportQuality or 0) + value.value
+				elseif value.key == "level" then
+					activeEffect.supportLevel = (activeEffect.supportLevel or 0) + value.value
+				end
+				skillModList:NewMod("GemSupport".. value.key:gsub("^%l", string.upper), "BASE", value.value, supportProperty.mod.source, #supportProperty.mod > 0 and supportProperty.mod[1] or nil)
+			end
 		end
 	end
 
-	for _, gemProperty  in ipairs((activeSkill.activeEffect.gemPropertyInfo or {})) do
-		local value =  gemProperty.value
-		skillModList:NewMod("Gem" .. gemProperty.sourceType .. value.key:gsub("^%l", string.upper), "BASE", value.value, gemProperty.mod.source, #gemProperty.mod > 0 and gemProperty.mod[1] or nil)
+	if activeEffect.gemPropertyInfo then
+		for _, gemProperty in ipairs(activeEffect.gemPropertyInfo) do
+			local value = gemProperty.value
+			skillModList:NewMod("Gem" .. gemProperty.sourceType .. value.key:gsub("^%l", string.upper), "BASE", value.value, gemProperty.mod.source, #gemProperty.mod > 0 and gemProperty.mod[1] or nil)
+		end
 	end
 
 	-- Add active gem modifiers
 	activeEffect.actorLevel = activeSkill.actor.minionData and activeSkill.actor.level
-	calcs.mergeSkillInstanceMods(env, skillModList, activeEffect, skillModList:List(activeSkill.skillCfg, "ExtraSkillStat"))
+	calcs.mergeSkillInstanceMods(env, skillModList, activeEffect, skillModList:List(activeSkill.skillCfg, "ExtraSkillStat"), statsCache)
 	activeEffect.grantedEffectLevel = activeGrantedEffect.levels[activeEffect.level]
 
 	-- Add extra modifiers from granted effect level
@@ -911,8 +941,31 @@ function calcs.buildActiveSkillModList(env, activeSkill)
 	end
 end
 
+-- In a private damage report an unselected minion only supplies global
+-- effects. Resolve the real stat maps first, including lazily loaded entries.
+-- With no supports and an empty minion DB these are the only possible inputs.
+local function needsMinionModifiers(env, effect, level)
+	if effect.grantedEffect.hasGlobalEffect then
+		return true
+	end
+	effect.actorLevel = level
+	local mods = calcs.newModList(env)
+	calcs.mergeSkillInstanceMods(env, mods, effect)
+	for _, mod in ipairs(mods) do
+		if mod.name == "ExtraSkillMod" then
+			return true
+		end
+		for _, tag in ipairs(mod) do
+			if tag.type == "GlobalEffect" then
+				return true
+			end
+		end
+	end
+	return false
+end
+
 -- Initialise the active skill's minion skills
-function calcs.createMinionSkills(env, activeSkill)
+function calcs.createMinionSkills(env, activeSkill, auxiliaryOnly)
 	local activeEffect = activeSkill.activeEffect
 	local minion = activeSkill.minion
 	local minionData = minion.minionData
@@ -948,6 +1001,11 @@ function calcs.createMinionSkills(env, activeSkill)
 				end
 			end
 		end
+		if auxiliaryOnly and not needsMinionModifiers(env, activeEffect, minion.level) then
+			-- Preserve selection by index and the part name used by the summoning skill.
+			t_insert(minion.activeSkillList, { activeEffect = activeEffect, buffList = { } })
+			goto continue
+		end
 		local minionSkill = calcs.createActiveSkill(activeEffect, activeSkill.supportList, minion, nil, activeSkill)
 		calcs.buildActiveSkillModList(env, minionSkill)
 		minionSkill.skillFlags.minion = true
@@ -956,6 +1014,7 @@ function calcs.createMinionSkills(env, activeSkill)
 		minionSkill.skillFlags.spectre = activeSkill.skillFlags.spectre
 		minionSkill.skillData.damageEffectiveness = 1 + (activeSkill.skillData.minionDamageEffectiveness or 0) / 100
 		t_insert(minion.activeSkillList, minionSkill)
+		::continue::
 	end
 	local skillIndex 
 	if env.mode == "CALCS" then
