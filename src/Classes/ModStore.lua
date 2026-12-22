@@ -35,9 +35,9 @@ end })
 ---@field source string?
 
 ---@class ModStore
+---@field queryObserver table? Calculation-local, sealed after observation.
 local ModStoreClass = newClass("ModStore")
 
----@field queryObserver table? Calculation-local, sealed after observation.
 function ModStoreClass:ModStore(parent, queryObserver)
 	self.queryObserver = queryObserver or (parent and parent.queryObserver) or false
 	self.parent = parent or false
