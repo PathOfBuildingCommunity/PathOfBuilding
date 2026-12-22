@@ -444,7 +444,7 @@ describe("On-demand Full DPS power reports", function()
 		error("Power report did not finish")
 	end
 
-	it("starts nearby and calculates Per Point only when requested", function()
+	it("searches the whole tree by default and calculates Per Point only when requested", function()
 		newBuild()
 		build.skillsTab:PasteSocketGroup("Fireball 20/0  1")
 		build.skillsTab.socketGroupList[1].includeInFullDPS = true
@@ -453,8 +453,12 @@ describe("On-demand Full DPS power reports", function()
 		runCallback("OnFrame")
 		local tab, tree = build.calcsTab, build.treeTab
 		local list = tree.controls.powerReportList
+		local depth = tree.controls.nodePowerMaxDepthSelect
+		assert.is_nil(tab.nodePowerMaxDepth)
+		assert.equals("All", depth:GetSelValue())
+		depth:SelByValue(3)
+		depth.selFunc(depth.selIndex, depth:GetSelValue())
 		assert.equals(3, tab.nodePowerMaxDepth)
-		assert.equals(3, tree.controls.nodePowerMaxDepthSelect:GetSelValue())
 
 		local stat = findPowerStat("FullDPS")
 		tree:SetPowerCalc(stat)
