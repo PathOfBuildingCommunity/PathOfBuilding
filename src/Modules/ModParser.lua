@@ -2603,6 +2603,7 @@ local specialModList = {
 		flag("Condition:CanGainRage", { type = "ActorCondition", actor = "enemy", var = "PinnacleBoss" }),
 	},
 	["maximum rage is halved"] = { mod("MaximumRage", "MORE", -50) },
+	["increases and reductions to maximum life also apply to maximum rage at (%d+)%% value"] = function(num) return { flag("LifeAppliesToMaximumRage"), mod("ImprovedLifeAppliesToMaximumRage", "MAX", num) } end,
 	["inherent effects from having rage are tripled"] = { mod("RageEffect", "MORE", 200) },
 	["inherent effects from having rage are doubled"] = { mod("RageEffect", "MORE", 100) },
 	["cannot be stunned while you have at least (%d+) rage"] = function(num) return { flag("StunImmune", { type = "MultiplierThreshold", var = "Rage", threshold = num }) } end,
