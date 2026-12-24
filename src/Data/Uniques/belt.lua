@@ -779,7 +779,7 @@ Implicits: 1
 Saresh's Darkness
 Chain Belt
 League: Mirage
-Source: No longer obtainable
+Source: Drops from Mirage encounters
 Requires Level 24
 Implicits: 1
 {tags:defences}+(9-20) to maximum Energy Shield
@@ -834,7 +834,7 @@ Implicits: 1
 Solerai's Radiance
 Chain Belt
 League: Mirage
-Source: No longer obtainable
+Source: Drops from Astral monsters or unique{Ridan, Afarud Commander} in a Mirage
 Requires Level 24
 Implicits: 1
 {tags:defences}+(9-20) to maximum Energy Shield

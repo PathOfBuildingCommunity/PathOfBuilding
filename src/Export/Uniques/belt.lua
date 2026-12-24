@@ -730,7 +730,7 @@ LifeGainedOnStunUnique__1_
 Saresh's Darkness
 Chain Belt
 League: Mirage
-Source: No longer obtainable
+Source: Drops from Mirage encounters
 Implicits: 1
 IncreasedEnergyShieldImplicitBelt1
 ChaosResistUnique__38
@@ -780,7 +780,7 @@ ChaosResistUnique__37
 Solerai's Radiance
 Chain Belt
 League: Mirage
-Source: No longer obtainable
+Source: Drops from Astral monsters or unique{Ridan, Afarud Commander} in a Mirage
 Implicits: 1
 IncreasedEnergyShieldImplicitBelt1
 FireResistUnique__38

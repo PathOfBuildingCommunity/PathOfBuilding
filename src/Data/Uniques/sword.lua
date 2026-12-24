@@ -95,7 +95,7 @@ Implicits: 2
 Fleshrender
 Exquisite Blade
 League: Mirage
-Source: No longer obtainable
+Source: Drops from Mirage encounters
 Implicits: 1
 +50% to Global Critical Strike Multiplier
 (180-240)% increased Physical Damage
@@ -429,7 +429,7 @@ Adds 1 to (60-70) Lightning Damage to Spells
 Skysunder
 Exquisite Blade
 League: Mirage
-Source: No longer obtainable
+Source: Drops from unique{Ridan, Afarud Commander} in a Mirage
 Implicits: 1
 +50% to Global Critical Strike Multiplier
 (130-160)% increased Physical Damage
