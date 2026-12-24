@@ -607,6 +607,15 @@ function calcs.buildOutput(build, mode)
 				end
 			end
 		end
+		-- Show the "Are you Leeching?" options when the main skill leeches, so mods that need the condition can be compared before they are equipped
+		for _, resource in ipairs({ "Life", "EnergyShield", "Mana" }) do
+			local leechRate = (output[resource.."LeechRate"] or 0) - (output[resource.."LeechInstantRate"] or 0)
+			if leechRate > 0 then
+				local mod = modLib.createMod(resource.."LeechRate", "BASE", leechRate, "Main skill leech")
+				addTo(env.conditionsUsed, "Leeching", mod)
+				addTo(env.conditionsUsed, "Leeching"..resource, mod)
+			end
+		end
 --		ConPrintf("=== Cond ===")
 --		ConPrintTable(env.conditionsUsed)
 --		ConPrintf("=== Mult ===")
