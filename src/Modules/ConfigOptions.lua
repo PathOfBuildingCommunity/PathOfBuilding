@@ -1613,6 +1613,7 @@ Huge sets the radius to 11.
 	{ var = "multiplierMineDetonatedRecently", type = "count", label = "# of Mines Detonated Recently:", ifMult = "MineDetonatedRecently", implyCond = "DetonatedMinesRecently", apply = function(val, modList, enemyModList)
 		modList:NewMod("Multiplier:MineDetonatedRecently", "BASE", val, "Config", { type = "Condition", var = "Combat" })
 	end },
+	{ var = "mineExtraDetonationPercent", type = "count", label = "Extra mine detonations used (%):", ifFlag = "mine", ifMod = "MineAdditionalDetonations", defaultPlaceholderState = 0, tooltip = "By default, each mine detonates once. Enter the percentage of available extra detonations you use after mines rearm. At 50%, a mine with one guaranteed extra detonation averages 1.5 detonations." },
 	{ var = "minesPerThrow", type = "count", label = "# of Mines per throw:", ifFlag = "mine", tooltip = "This will override the number of Mines per throw", apply = function(val, modList, enemyModList)
 		modList:NewMod("MineThrowCount", "OVERRIDE", val, "Config", {type = "Condition", var = "Combat"})
 	end },
