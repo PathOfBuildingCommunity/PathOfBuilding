@@ -724,6 +724,51 @@ describe("TestTriggers", function()
 		assert.True(build.calcsTab.mainOutput.SkillTriggerRate ~= nil)
 	end)
 
+	it("Trigger Replica Maloney's Mechanism with cooldown wording and Cooldown Recovery", function()
+		build.itemsTab:CreateDisplayItemFromRaw([[Bow
+		Thicket Bow
+		Sockets: G-G-G-G-G-G
+		Implicits: 0]])
+		build.itemsTab:AddDisplayItem()
+		runCallback("OnFrame")
+
+		-- https://poedb.tw/us/Replica_Maloneys_Mechanism
+		build.itemsTab:CreateDisplayItemFromRaw([[Replica Maloney's Mechanism
+		Ornate Quiver
+		League: Heist
+		Sockets: G-G-G
+		LevelReq: 45
+		Implicits: 1
+		Has 1 Socket
+		Has 2 Sockets
+		Trigger a Socketed Bow Skill when you Cast a Spell while wielding a Bow, with a 1 second Cooldown
+		{range:0.5}(7-12)% increased Cast Speed
+		{range:0.5}+(50-70) to maximum Life
+		5% chance to Blind Enemies on Hit with Attacks]])
+		build.itemsTab:AddDisplayItem()
+		runCallback("OnFrame")
+
+		build.skillsTab:PasteSocketGroup("Slot: Weapon 2\nCooldown Recovery 20/0  1\nRain of Arrows 20/0  1\n")
+		runCallback("OnFrame")
+
+		build.skillsTab:PasteSocketGroup("Arc 20/0  1\n")
+		runCallback("OnFrame")
+
+		assert.True(build.calcsTab.mainOutput.SkillTriggerRate ~= nil)
+
+		local supported
+		for _, skill in ipairs(build.calcsTab.mainEnv.player.activeSkillList) do
+			if skill.activeEffect.grantedEffect.name == "Rain of Arrows" then
+				for _, effect in ipairs(skill.effectList) do
+					if effect.grantedEffect.id == "SupportCooldownRecovery" then
+						supported = true
+					end
+				end
+			end
+		end
+		assert.True(supported)
+	end)
+
 	it("Trigger Asenath's Mark", function()
 		build.itemsTab:CreateDisplayItemFromRaw([[+3 Bow
 		Thicket Bow
