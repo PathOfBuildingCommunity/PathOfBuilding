@@ -50,6 +50,8 @@
 ## Download
 Head over to the [Releases](https://github.com/PathOfBuildingCommunity/PathOfBuilding/releases) page to download the install wizard or portable zip.
 
+If your antivirus blocks the installer or update, see [Antivirus detections](docs/antivirus.md).
+
 ## Changelog
 You can find the full version history [here](CHANGELOG.md).
 
