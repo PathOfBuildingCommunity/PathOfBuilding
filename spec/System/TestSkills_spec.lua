@@ -681,6 +681,21 @@ describe("TestSkills", function()
 		assert.are.equals(8, stackedCost) -- 12/(1 + 0.25 + 0.25) = 12/1.5 = 8
 	end)
 
+	it("Test generic cost efficiency does not affect soul cost", function()
+		-- Vaal Arc requires 25 souls per use
+		build.skillsTab:PasteSocketGroup("Vaal Arc 20/0  1\n")
+		build.configTab.input.customMods = "100% increased Cost Efficiency"
+		build.configTab:BuildModList()
+		runCallback("OnFrame")
+		assert.are.equals(25, build.calcsTab.mainOutput.SoulCost)
+
+		-- Soul cost efficiency still applies, 25 / 1.5 = 16.67
+		build.configTab.input.customMods = "100% increased Cost Efficiency\n50% increased Soul Cost Efficiency"
+		build.configTab:BuildModList()
+		runCallback("OnFrame")
+		assert.are.equals(17, build.calcsTab.mainOutput.SoulCost)
+	end)
+
 	it("Test cost efficiency with cost modifiers", function()
 		-- Test interaction between cost efficiency and cost multipliers
 		build.skillsTab:PasteSocketGroup("Hydrosphere 1/0  1\n")
