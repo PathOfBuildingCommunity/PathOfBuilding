@@ -57,6 +57,17 @@ function calcLib.validateGemLevel(gemInstance)
 	end
 end
 
+function calcLib.isActiveGemEffectEnabled(gemInstance, grantedEffect, index)
+	if grantedEffect.support or grantedEffect.unsupported then
+		return false
+	end
+	-- Only Vaal gems have a separate toggle for their secondary skill.
+	if index == 2 and gemInstance.gemData and not gemInstance.gemData.vaalGem then
+		return true
+	end
+	return not grantedEffect.hasGlobalEffect or gemInstance["enableGlobal"..index]
+end
+
 -- Evaluate a skill type postfix expression
 function calcLib.doesTypeExpressionMatch(checkTypes, skillTypes, minionTypes)
 	local stack = { }

@@ -1013,7 +1013,7 @@ function SkillsTabClass:CreateGemSlot(index)
 		if gemInstance then
 			local grantedEffectList = gemInstance.gemData and gemInstance.gemData.grantedEffectList or { gemInstance.grantedEffect }
 			for index, grantedEffect in ipairs(grantedEffectList) do
-				if not grantedEffect.support and not grantedEffect.unsupported and (not grantedEffect.hasGlobalEffect or gemInstance["enableGlobal"..index]) then
+				if calcLib.isActiveGemEffectEnabled(gemInstance, grantedEffect, index) then
 					return true
 				end
 			end
