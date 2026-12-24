@@ -4113,6 +4113,7 @@ local specialModList = {
 	["onslaught"] = { flag("Condition:Onslaught") },
 	["rampage"] = { flag("Condition:Rampage") },
 	["soul eater"] = { flag("Condition:CanHaveSoulEater") },
+	["when you kill a rare monster, you gain its modifiers for %d+ seconds"] = { flag("Condition:HeadhunterEquipped") },
 	["unholy might"] = { flag("Condition:UnholyMight"), flag("Condition:CanWither"), },
 	["chaotic might"] = { flag("Condition:ChaoticMight") },
 	["elusive"] = { flag("Condition:CanBeElusive") },
