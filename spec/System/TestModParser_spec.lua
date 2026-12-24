@@ -1,4 +1,23 @@
 describe("TestModParser", function()
+	it("retains trigger details that a calculation flag alone cannot express", function()
+		local function trigger(line)
+			local mods, extra = modLib.parseMod(line)
+			return modLib.parseModTrigger(line, not extra and mods)
+		end
+		-- https://poedb.tw/us/The_Balance_of_Terror
+		local cast = trigger("Inflict Withered for 2 seconds on Hit if you've cast Despair in the past 10 seconds")
+		assert.are.equal("SelfCastDespair", cast.condition)
+		assert.are.equal(2, cast.duration)
+		local hit = trigger("25% chance to inflict Withered for 2 seconds on Hit")
+		assert.are.equal(25, hit.chance)
+		assert.are.equal(2, hit.duration)
+		assert.is_nil(trigger("25% chance to inflict Withered for 2 seconds on Hit with this Weapon"))
+		assert.is_nil(trigger("0% chance to gain a Siphoning Charge when you use a Skill"))
+		assert.is_nil(trigger("25% chance to gain a Siphoning Charge when you use a Skill while on Low Life"))
+		assert.are.equal("Endurance", trigger("Minions have 10% chance to gain an Endurance Charge on Hit").charge)
+		assert.are.equal("GrantChargeOnHit", trigger("10% chance to grant a Power Charge to nearby Allies on Hit").name)
+	end)
+
 	local function getMasterDistillerCritMultiplier(value, skillTypes, hasDiamondFlask)
 		local mods, extra = modLib.parseMod("If Diamond Flask Charges are consumed, +" .. value .. "% to Critical Strike Multiplier")
 		assert.is_nil(extra)
