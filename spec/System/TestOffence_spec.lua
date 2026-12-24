@@ -13,6 +13,45 @@ describe("TestOffence", function()
 			string.format("%s: expected ~%.2f (within %.1f%%), got %.2f", msg, expected, tolerance * 100, actual))
 	end
 
+	it("previews Polymath damage for every skill in Full DPS when adding or removing a mastery", function()
+		build.characterLevelAutoMode = false
+		build.characterLevel = 90
+		local spec = build.spec
+		spec:SelectClass(spec.tree.classNameMap.Shadow)
+		spec:SelectAscendClass(spec.tree.ascendNameMap.Trickster.ascendClassId)
+		spec:AllocNode(spec.nodes[55867]) -- Polymath
+		spec:AllocNode(spec.nodes[27788]) -- Blood Drinker
+		for i, skill in ipairs({ "Freezing Pulse", "Arc" }) do
+			build.skillsTab:PasteSocketGroup(skill .. " 20/0  1")
+			build.skillsTab.socketGroupList[i].includeInFullDPS = true
+		end
+		runCallback("OnFrame")
+
+		local mastery = spec.nodes[292] -- Life Mastery
+		local effect = spec.tree.masteryEffects[47642] -- +30 to maximum Life
+		mastery.sd = effect.sd
+		mastery.allMasteryOptions = false
+		spec.tree:ProcessStats(mastery)
+		local calc, base = build.calcsTab:GetMiscCalculator()
+		assert.are.equal(2, #base.SkillDPS)
+		local added = calc({ addNodes = { [mastery] = true } })
+
+		spec.masterySelections[mastery.id] = effect.id
+		spec:AllocNode(mastery)
+		build.buildFlag = true
+		runCallback("OnFrame")
+		local allocated = build.calcsTab.mainOutput.FullDPS
+		assert.is_true(allocated > base.FullDPS)
+		assert.near(allocated, added.FullDPS, 0.000001)
+
+		local removeCalc = build.calcsTab:GetMiscCalculator()
+		local removed = removeCalc({ removeNodes = { [mastery] = true } })
+		spec:DeallocNode(mastery)
+		build.buildFlag = true
+		runCallback("OnFrame")
+		assert.near(build.calcsTab.mainOutput.FullDPS, removed.FullDPS, 0.000001)
+	end)
+
 	for _, support in ipairs({
 		{ name = "Trap", cooldown = "TrapCooldown", speed = "TrapThrowingSpeed", rate = 119 / 60 },
 		{ name = "Blastchain Mine", cooldown = "Cooldown", speed = "MineLayingSpeed", rate = 10 / 3 },
