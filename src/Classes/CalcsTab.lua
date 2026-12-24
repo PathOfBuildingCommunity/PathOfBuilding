@@ -434,7 +434,7 @@ end
 
 function CalcsTabClass:SearchMatch(txt)
 	local searchStr = self.controls.search.buf:lower()
-	return string.len(searchStr) > 0 and txt:lower():find(searchStr)
+	return string.len(searchStr) > 0 and txt:lower():find(searchStr, 1, true)
 end
 
 -- Build the calculation output tables
