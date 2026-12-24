@@ -3381,6 +3381,9 @@ function calcs.buildDefenceEstimations(env, actor)
 
 				t_insert(breakdown[maxHitCurType], "^8Such a hit would drain the following resources:")
 				breakdown[maxHitCurType] = incomingDamageBreakdown(breakdown[maxHitCurType], calcs.reducePoolsByDamage(nil, takenDamages, actor), output)
+				if breakdown[damageType .. "DamageReduction"]?.graph then
+					breakdown[damageType .. "DamageReduction"].graph.maxHit = finalMaxHit
+				end
 			end
 		end
 

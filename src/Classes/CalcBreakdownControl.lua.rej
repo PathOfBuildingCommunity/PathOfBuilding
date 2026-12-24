@@ -1,0 +1,9 @@
+diff a/src/Classes/CalcBreakdownControl.lua b/src/Classes/CalcBreakdownControl.lua	(rejected hunks)
+@@ -13,6 +13,7 @@ local m_cos = math.cos
+ local m_pi = math.pi
+ local band = AND64  -- bit.band
+ 
++local graph = require("Modules.BreakdownGraph")
+ ---@class CalcBreakdownControl: Control, ControlHost
+ local CalcBreakdownClass = newClass("CalcBreakdownControl", "Control", "ControlHost")
+ 
