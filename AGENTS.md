@@ -15,6 +15,7 @@ Follow [CONTRIBUTING.md](CONTRIBUTING.md). Use the [codebase overview](docs/rund
 
 - [Adding modifiers](docs/addingMods.md) and [modifier syntax](docs/modSyntax.md)
 - [Adding skills](docs/addingSkills.md)
+- [Adding or changing calculations](docs/addingCalculations.md)
 - [Offence calculations](docs/calcOffence.md)
 - [Updating unique items](docs/updatingUniques.md)
 
@@ -25,6 +26,8 @@ For bug fixes, check whether the problem still occurs on current `dev`. Check re
 - Solve one problem at a time. Split out independent fixes. When a data export can stand alone, keep it separate so others can use the data while related code is under review.
 - Prefer the simplest fix that addresses the problem. Avoid unnecessary helpers, abstractions for hypothetical uses, and unrelated refactoring.
 - Follow nearby Lua conventions. Study similar mechanics and reuse existing modifiers, flags, or Configuration options when they fit.
+- This project uses the bundled LuaJIT. Other Lua versions are not supported. Keep supported [LuaJIT v3 backports](https://github.com/LuaJIT/LuaJIT/issues/1476) such as `+=`. Consider `const` instead of `local` for variables you never reassign.
+- Prefer `and`, `or` and `not` over `&&`, `||` and `!`. Avoid ternary operators.
 - Avoid new dependencies or separate mappings for information PoB already has.
 - Trace invalid data to its source and fix it there. Preserve useful errors and improve unclear messages. Avoid fallbacks that hide bugs.
 - Trace where calculation inputs come from and when they become available. Check who applies an effect and who benefits from it. Consider players, minions, totems, and other relevant sources.
@@ -32,11 +35,15 @@ For bug fixes, check whether the problem still occurs on current `dev`. Check re
 - If multiple interpretations remain plausible and would produce different results, explain the uncertainty and ask the contributor for clarification before implementing the mechanic.
 - Do not assume a mechanic works the same way in Path of Exile 2 as it does in Path of Exile 1.
 - Check callers before changing shared code. Preserve compatibility with saved builds and imports.
+- Preserve selections across edits and reloads. Never silently substitute a duplicate.
+- Document code with file links and searchable names instead of line numbers.
 
 ## Consider performance
 
 - UI callbacks for labels and tooltips can run every frame. Keep game calculations out of the UI and avoid scanning all modifiers on every draw.
 - Where practical, recalculate only when inputs change. Measure the cost of potentially expensive operations on representative builds.
+- Move fixed work outside hot loops. Excessive use of closures, `unpack` or varargs in hot loops can interfere with JIT compilation.
+- When adding repeated calculations or changing calculation caches, [check Power Report performance](docs/calculationPerformance.md).
 
 ## Never edit generated data directly
 
@@ -55,11 +62,17 @@ Before writing a test, search `spec/System/` and read the closest cases. Extend 
 
 **Every new case must meet all three conditions**, even in an existing spec. Explain each to the contributor first.
 
-1. A regression would have significant consequences, such as lost build data or incorrect calculations.
+1. A regression would have significant consequences, such as lost build data, a crash, or a calculation error that materially affects a build's damage or survivability.
 2. Other features, builds, or calculations could break. Name one and explain how.
 3. No existing case can reasonably cover that risk. Identify the closest tests and explain why they fall short.
 
+Establish the expected result independently before writing a calculation test. Derive it from known game mechanics, a manual calculation or verified in-game behavior. Never use PoB's current output as the sole justification for an expected value. If you cannot establish the expected result, explain the uncertainty before writing the test.
+
 Use the smallest example that fails for the original reason and passes after the fix. Check observable behavior. Create a spec file only if none fits.
+
+Keep UI presentation out of regression tests. Avoid assertions about tooltip text, labels, formatting or layout. Test the underlying behavior or calculated values instead.
+
+Prefer testing differences or ratios so unrelated game data updates don't break tests. Check exact values when the value itself matters.
 
 ## Verification
 
