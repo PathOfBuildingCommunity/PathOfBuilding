@@ -70,6 +70,12 @@ end
 -- Use manifest files to avoid command line limit and reduce cmd calls
 function GGPKClass:ExtractFilesWithBunFromTable(fileTable, useRegex)
 	local useRegex = useRegex or false
+	if not self.path then
+		-- Data source was created from already-extracted DAT files, so there is no GGPK to extract from.
+		-- Only warn about files that are not already present on disk.
+		self:WarnMissingExtractedFiles(fileTable, useRegex)
+		return
+	end
 	local manifest = self.oozPath .. "extract_list.txt"
 	local f = assert(io.open(manifest, "w"))
 	for _, fname in ipairs(fileTable) do
