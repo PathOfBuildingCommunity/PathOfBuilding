@@ -1752,11 +1752,12 @@ function calcs.initEnv(build, mode, override, specEnv, queryObserver)
 		env.modDB:AddList(modList)
 		env.explodeSources = tableConcat(explodeSources, env.explodeSources)
 	end
-	-- Only a real radius function needs a second setup pass. An empty
-	-- list would keep the previous actor alive through the override.
+	-- Only a real radius function needs a second setup pass.
 	if not accelerate.nodeAlloc and not override.extraJewelFuncs then
 		local extra = env.modDB:Tabulate("LIST", nil, "ExtraJewelFunc")
 		if extra[1] then
+			-- Keep the first pass's actor out of the caller's override.
+			override = copyTable(override, true)
 			override.extraJewelFuncs = calcs.newModList(env)
 			override.extraJewelFuncs.actor = env.player
 			for _, mod in ipairs(extra) do
