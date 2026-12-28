@@ -667,6 +667,7 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration, list, re
 			calcFunc = self.calcs.getFullDPSPowerCalculator(self.build, calcFunc)
 			prepared = true
 		end
+		calcOptions.keepsSetup = addition and observation:KeepsSetup(singleKey, addition.id) or nil
 		local output, canReuseFullDPS = calcFunc(override, useFullDPS, calcOptions)
 		return output, false, canReuseFullDPS
 	end

@@ -12,6 +12,7 @@ local band = bit.band
 ---@field candidates table Candidate passives by score key.
 ---@field entries table Their modifiers by name.
 ---@field evaluating table? Candidate whose own tags are being evaluated.
+---@field inSetup boolean? While calcs.initEnv runs.
 local observer = { }
 observer.__index = observer
 
@@ -58,12 +59,20 @@ local function hasEffect(mod, value)
 	return value ~= nil
 end
 
+-- A passive that no lookup in calcs.initEnv notices leaves the prepared items and skills alone.
+local function markRelevant(self, candidate)
+	candidate.relevant = true
+	if self.inSetup then
+		candidate.changesSetup = true
+	end
+end
+
 local function evaluate(self, entry, store, cfg)
 	local mod, candidate = entry.mod, entry.candidate
 	-- A lookup that only checks for a modifier has no value to compare. High
 	-- precision multipliers change the rounding of the others, even at zero.
 	if not store or entry.busy or (mod.type == "MORE" and data.highPrecisionMods[mod.name]) then
-		candidate.relevant = true
+		markRelevant(self, candidate)
 		return
 	end
 	local value = mod.value
@@ -88,7 +97,7 @@ local function evaluate(self, entry, store, cfg)
 			addEntry(self, candidate, enemyMod, true)
 		end
 	else
-		candidate.relevant = true
+		markRelevant(self, candidate)
 	end
 end
 
@@ -111,7 +120,7 @@ function observer:Query(store, cfg, modType, flags, keywordFlags, source, ...)
 			for j = 1, entries and #entries or 0 do
 				local entry = entries[j]
 				local mod, candidate = entry.mod, entry.candidate
-				if not candidate.relevant and (entry.onEnemy or not otherActor) and (not only or only == candidate) and (not modType or modType == mod.type)
+				if not (candidate.changesSetup or candidate.relevant and not self.inSetup) and (entry.onEnemy or not otherActor) and (not only or only == candidate) and (not modType or modType == mod.type)
 					and band(flags, mod.flags) == mod.flags and MatchKeywordFlags(keywordFlags, mod.keywordFlags)
 					and (not source or (mod.source and mod.source:match("[^:]+") == source)) then
 					evaluate(self, entry, store, cfg)
@@ -138,6 +147,12 @@ end
 function observer:IsIrrelevant(key, nodeId)
 	local candidate = self.candidates[key]
 	return not self.active and self.recorded and candidate ~= nil and not candidate.relevant and not self.nodes[nodeId]
+end
+
+-- The items and skills prepared for another passive also hold for this one.
+function observer:KeepsSetup(key, nodeId)
+	local candidate = self.candidates[key]
+	return not self.active and self.recorded and candidate ~= nil and not candidate.changesSetup and not self.nodes[nodeId]
 end
 
 return calcs

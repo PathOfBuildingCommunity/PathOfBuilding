@@ -86,12 +86,115 @@ end
 ---@class MiscCalculatorOptions
 ---@field queryObserver table? Private execution-scoped modifier observer.
 ---@field reportSetup table? Base modifiers scoped to a single PowerBuilder run.
+---@field keepsSetup boolean? The override leaves the prepared items and skills alone.
 ---@field skipEHP boolean? Skip effective hit pool and maximum hit estimations.
 ---@field skipFullDPS boolean? Skip the Full DPS roll-up.
 ---@field stopAfterPlayerStat 'Life'|'Defence'|'TotalEHP'|nil Last player calculation needed for a power metric.
 
 local function independentPlayerSkill(skill)
 	return not (skill.minion or skill.triggeredBy or isTriggered(skill) or skill.activeEffect.grantedEffect.fromItem)
+end
+
+-- Calculations write to the skills, their own tables and the actors. The base
+-- modifier list of a skill and the socket group belong to the setup or the build.
+local function saveCalculationState(env)
+	local saved = { }
+	local function save(tbl)
+		if tbl then
+			t_insert(saved, tbl)
+			t_insert(saved, copyTable(tbl, true))
+		end
+	end
+	save(env)
+	save(env.auxSkillList)
+	save(env.flasks)
+	save(env.player)
+	save(env.player.itemList)
+	-- Energy Blade puts the damage and speed for the calculated skill in here.
+	save(env.player.weaponData1)
+	save(env.player.weaponData2)
+	save(env.enemy)
+	for _, skill in ipairs(env.player.activeSkillList) do
+		save(skill)
+		for key, value in pairs(skill) do
+			if type(value) == "table" and key ~= "actor" and key ~= "socketGroup" and key ~= "baseSkillModList" and key ~= "skillModList" then
+				save(value)
+				save(value.skillCond)
+			end
+		end
+		save(skill.minion and skill.minion.itemList)
+	end
+	return saved
+end
+
+local function restoreCalculationState(saved)
+	for i = 1, #saved, 2 do
+		local tbl = wipeTable(saved[i])
+		for key, value in pairs(saved[i + 1]) do
+			tbl[key] = value
+		end
+	end
+end
+
+-- Counts modifiers by name, with the plain conditions and multipliers.
+local function describeModifiers(env)
+	local result = { }
+	for actor, db in pairs({ player = env.modDB, enemy = env.enemyDB }) do
+		for name, mods in pairs(db.mods) do
+			if mods[1] then
+				result[actor .. ":" .. name] = #mods
+			end
+		end
+		for _, field in ipairs({ "conditions", "multipliers" }) do
+			for name, value in pairs(db[field]) do
+				result[actor .. field .. ":" .. name] = value
+			end
+		end
+	end
+	return result
+end
+
+local preparedParts = { requirementsItems = true, requirementsGems = true, skills = true }
+
+-- Prepares the environment of a report candidate. Candidates that keep the setup
+-- share its items and skills, and only merge the passives and modifiers again.
+local function initReportEnv(build, override, options, specEnv, prepared)
+	if not (options and options.keepsSetup) or prepared.disabled then
+		return calcs.initEnv(build, "CALCULATOR", override, specEnv)
+	end
+	local function reuse()
+		local env = prepared.env
+		restoreCalculationState(prepared.saved)
+		env.override = override
+		env.reportCache = specEnv.reportCache
+		return calcs.initEnv(build, "CALCULATOR", override, {
+			env = env, accelerate = preparedParts, skipBaseSnapshot = true,
+			cachedPlayerDB = specEnv.cachedPlayerDB, cachedEnemyDB = specEnv.cachedEnemyDB, cachedMinionDB = specEnv.cachedMinionDB,
+			reuseBase = specEnv.reuseBase, base = specEnv.base,
+		})
+	end
+	if prepared.env then
+		return reuse()
+	end
+	local env = calcs.initEnv(build, "CALCULATOR", override, specEnv)
+	-- Preparing skills can add modifiers, for example from GroupProperty or
+	-- Energy Blade. Those would be missing when the skills are kept.
+	local same = specEnv.cachedPlayerDB or specEnv.base
+	if same then
+		prepared.env, prepared.saved = env, saveCalculationState(env)
+		local expected = describeModifiers(env)
+		local actual = describeModifiers((reuse()))
+		for name, value in pairs(expected) do
+			same = same and actual[name] == value
+			actual[name] = nil
+		end
+		same = same and not next(actual)
+	end
+	if same then
+		return reuse()
+	end
+	prepared.disabled, prepared.env, prepared.saved = true, nil, nil
+	return calcs.initEnv(build, "CALCULATOR", override, specEnv)
 end
 
 -- Get calculator for other changes (adding/removing nodes, items, gems, etc)
@@ -121,7 +224,13 @@ function calcs.getMiscCalculator(build)
 			-- skill order. Only passive preparation is shared between passes.
 			specEnv = { reportCache = setup.reportCache }
 		end
-		local env, cachedPlayerDB, cachedEnemyDB, cachedMinionDB = calcs.initEnv(build, "CALCULATOR", override, specEnv, options and options.queryObserver)
+		local env, cachedPlayerDB, cachedEnemyDB, cachedMinionDB
+		if setup and setup.reuseBase and not calculateFullDPS and not options.queryObserver then
+			setup.prepared = setup.prepared or { }
+			env = initReportEnv(build, override, options, setup, setup.prepared)
+		else
+			env, cachedPlayerDB, cachedEnemyDB, cachedMinionDB = calcs.initEnv(build, "CALCULATOR", override, specEnv, options and options.queryObserver)
+		end
 		-- Trigger-source calculations shared by this override's main and Full DPS passes
 		env.triggerSourceCache = { }
 		-- Nested skill and Full DPS calculations need the complete output.
@@ -225,6 +334,7 @@ function calcs.getFullDPSPowerCalculator(build, calculate)
 	if calcs.canShareBaseMods(player, enemy, minion) then
 		template = { modDB = player, enemyDB = enemy, minion = minion and { modDB = minion } }
 	end
+	local prepared = { }
 	return function(override, useFullDPS, options)
 		if options and options.queryObserver then
 			return calculate(override, useFullDPS, options)
@@ -237,7 +347,7 @@ function calcs.getFullDPSPowerCalculator(build, calculate)
 			specEnv = { useBaseSnapshotAsParent = true }
 		end
 		specEnv.reportCache = options and options.reportSetup and options.reportSetup.reportCache
-		local env, cachedPlayerDB, cachedEnemyDB, cachedMinionDB = calcs.initEnv(build, "CALCULATOR", override, specEnv)
+		local env, cachedPlayerDB, cachedEnemyDB, cachedMinionDB = initReportEnv(build, override, options, specEnv, prepared)
 		-- A passive change may alter which skills contribute.
 		local lastSkill, independent = lastFullDPSSkill(env)
 		if not lastSkill then

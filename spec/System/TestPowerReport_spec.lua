@@ -1271,6 +1271,101 @@ describe("Full DPS passive comparisons", function()
 		assert.are.equal(base.FullDPS, report({ }, true).FullDPS)
 	end
 
+	-- Scores each line twice in a row through the report, like the heatmap does,
+	-- and compares it with the ordinary calculator. Returns which passives keep
+	-- the prepared items and skills, and how often these were used again.
+	local function assertSetupReuse(lines)
+		local tab = build.calcsTab
+		local calcs = tab.calcs
+		local ordinary, base = calcs.getMiscCalculator(build)
+		local full = base.FullDPS ~= nil
+		local report = full and calcs.getFullDPSPowerCalculator(build, ordinary) or ordinary
+		local stat = full and "FullDPS" or "CombinedDPS"
+		local observer = calcs.newQueryObserver()
+		local nodes = { }
+		for index, line in ipairs(lines) do
+			local node = { id = -index, type = "Notable", name = "Test Notable", modList = calcs.createModList() }
+			for _, mod in ipairs(modLib.parseMod(line)) do
+				node.modList:AddMod(modLib.setSource(mod, "Tree:-" .. index))
+			end
+			nodes[index] = node
+			observer:AddCandidate(tab.mainEnv, index, node)
+		end
+		ordinary({ }, true, { queryObserver = observer })
+		observer:Seal()
+		local options = { skipEHP = true, reportSetup = { skipBaseSnapshot = true, reuseBase = true, reportCache = { } } }
+		local init, reused, keeps = calcs.initEnv, 0, { }
+		calcs.initEnv = function(build, mode, override, setup, ...)
+			if setup and setup.accelerate and setup.accelerate.skills and not setup.accelerate.nodeAlloc then
+				reused = reused + 1
+			end
+			return init(build, mode, override, setup, ...)
+		end
+		local ok, err = pcall(function()
+			for _ = 1, 2 do
+				for index, node in ipairs(nodes) do
+					keeps[index] = observer:KeepsSetup(index, node.id)
+					options.keepsSetup = keeps[index] or nil
+					local expected = ordinary({ addNodes = { [node] = true } }, true)[stat]
+					assert.are_not.equal(base[stat], expected)
+					assert.are.equal(expected, report({ addNodes = { [node] = true } }, true, options)[stat])
+				end
+			end
+		end)
+		calcs.initEnv = init
+		assert(ok, err)
+		return keeps, reused
+	end
+
+	for _, full in ipairs({ true, false }) do
+		it("keeps the prepared skills between passives " .. (full and "in Full DPS" or "without a Full DPS group"), function()
+			newBuild()
+			-- At maximum stages, Blight calculates its cast speed and duration in a nested pass.
+			build.skillsTab:PasteSocketGroup("Blight 20/0  1")
+			runCallback("OnFrame")
+			local group = build.skillsTab.socketGroupList[1]
+			group.displaySkillList[1].activeEffect.srcInstance.skillPart = 2
+			group.includeInFullDPS = full
+			build.buildFlag = true
+			runCallback("OnFrame")
+			local keeps, reused = assertSetupReuse({ "50% increased Cast Speed", "+3 to Level of all Skill Gems",
+				"50% increased Skill Effect Duration", "30% increased Damage" })
+			assert.are.same({ true, false, true, true }, keeps)
+			assert.is_true(reused >= 6)
+		end)
+	end
+
+	it("prepares the skills again when that adds modifiers to the build", function()
+		newBuild()
+		build.skillsTab:PasteSocketGroup("Fireball 20/0  1")
+		build.skillsTab.socketGroupList[1].includeInFullDPS = true
+		build.configTab.modList:NewMod("GroupProperty", "LIST", { value = modLib.createMod("Damage", "MORE", 50, "Test") }, "Test")
+		build.buildFlag = true
+		runCallback("OnFrame")
+		local keeps, reused = assertSetupReuse({ "50% increased Cast Speed", "30% increased Damage" })
+		assert.are.same({ true, true }, keeps)
+		-- Only the comparison itself.
+		assert.are.equal(1, reused)
+	end)
+
+	it("starts every passive with a clean Energy Blade weapon", function()
+		newBuild()
+		build.itemsTab:CreateDisplayItemFromRaw("Rarity: NORMAL\nCorsair Sword")
+		build.itemsTab:AddDisplayItem()
+		-- Rallying Cry gives zombies weapon damage before a calculation updates the weapon.
+		for _, gems in ipairs({ "Raise Zombie", "Energy Blade", "Rallying Cry" }) do
+			build.skillsTab:PasteSocketGroup(gems .. " 20/0  1")
+		end
+		build.skillsTab.socketGroupList[1].includeInFullDPS = true
+		build.configTab.input.customMods = "+2000 to maximum Energy Shield"
+		build.configTab:BuildModList()
+		build.buildFlag = true
+		runCallback("OnFrame")
+		local keeps, reused = assertSetupReuse({ "Minions deal 30% increased Damage", "Minions have 20% increased Attack Speed" })
+		assert.are.same({ true, true }, keeps)
+		assert.is_true(reused >= 3)
+	end)
+
 	it("rounds more modifiers from the build and the passive separately", function()
 		newBuild()
 		build.skillsTab:PasteSocketGroup("Fireball 20/0  1")

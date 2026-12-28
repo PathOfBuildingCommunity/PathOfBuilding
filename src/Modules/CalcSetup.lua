@@ -2317,3 +2317,16 @@ function calcs.initEnv(build, mode, override, specEnv, queryObserver)
 
 	return env, cachedPlayerDB, cachedEnemyDB, cachedMinionDB
 end
+
+-- Tells an observer which lookups belong to the setup.
+local initEnv = calcs.initEnv
+function calcs.initEnv(build, mode, override, specEnv, queryObserver)
+	if not queryObserver then
+		return initEnv(build, mode, override, specEnv)
+	end
+	local outer = queryObserver.inSetup
+	queryObserver.inSetup = true
+	local env, cachedPlayerDB, cachedEnemyDB, cachedMinionDB = initEnv(build, mode, override, specEnv, queryObserver)
+	queryObserver.inSetup = outer
+	return env, cachedPlayerDB, cachedEnemyDB, cachedMinionDB
+end
