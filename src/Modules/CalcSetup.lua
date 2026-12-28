@@ -1748,9 +1748,15 @@ function calcs.initEnv(build, mode, override, specEnv, queryObserver)
 
 	-- Merge modifiers for allocated passives
 	do
-		local modList, explodeSources = calcs.buildModListForNodeList(env, env.allocNodes, true)
-		env.modDB:AddList(modList)
-		env.explodeSources = tableConcat(explodeSources, env.explodeSources)
+		-- The next Full DPS skill has the same passives and radius jewels.
+		local passives = accelerate.nodeAlloc and accelerate.requirementsItems and env.mergedPassives
+		if not passives then
+			passives = { }
+			passives.modList, passives.explodeSources = calcs.buildModListForNodeList(env, env.allocNodes, true)
+			env.mergedPassives = passives
+		end
+		env.modDB:AddList(passives.modList)
+		env.explodeSources = tableConcat(passives.explodeSources, env.explodeSources)
 	end
 	-- Only a real radius function needs a second setup pass.
 	if not accelerate.nodeAlloc and not override.extraJewelFuncs then
