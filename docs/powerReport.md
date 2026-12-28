@@ -16,7 +16,7 @@
 
 [PowerReportListControl](../src/Classes/PowerReportListControl.lua) sorts the visible rows. **Per Point** divides the change for the complete path by its point count. Once requested, that column stays visible even when sorting by another column. Keep its values current across filters and depth changes. Selecting another metric resets the request. Hiding masteries saves work on report rows and paths while the heatmap still uses mastery scores.
 
-A filter change replaces the unfinished request. Closing the list partway through leaves only outstanding heatmap work. The generation check prevents an obsolete calculation from publishing its result. The builder targets 8 ms during tree input and for 200 ms afterwards, 12 ms for nearby Full DPS previews without paths (depth 3 or less) and 100 ms otherwise. It checks between candidates, so a single calculation can overrun the budget. The temporary garbage collector setting for Full DPS at **All** applies only during a resume.
+A filter change replaces the unfinished request. Closing the list partway through leaves only outstanding heatmap work. A new request replaces the suspended builder and a build change discards it, so an obsolete calculation is never resumed. The builder targets 8 ms during tree input and for 200 ms afterwards, 12 ms for nearby Full DPS previews without paths (depth 3 or less) and 100 ms otherwise. It checks between candidates, so a single calculation can overrun the budget. The temporary garbage collector setting for Full DPS at **All** applies only during a resume.
 
 ## Reuse and invalidation
 
