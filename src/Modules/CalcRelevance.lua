@@ -13,6 +13,7 @@ local band = bit.band
 ---@field entries table Their modifiers by name.
 ---@field evaluating table? Candidate whose own tags are being evaluated.
 ---@field inSetup boolean? While calcs.initEnv runs.
+---@field inPassive boolean? While the list of a single passive is built. It never holds a candidate, and passives in a jewel radius are no candidates.
 local observer = { }
 observer.__index = observer
 
@@ -116,7 +117,7 @@ function observer:Query(store, cfg, modType, flags, keywordFlags, source, ...)
 		local name = select(i, ...)
 		if name then
 			self.queries[name] = true
-			local entries = store ~= false and self.entries[name]
+			local entries = store ~= false and not self.inPassive and self.entries[name]
 			for j = 1, entries and #entries or 0 do
 				local entry = entries[j]
 				local mod, candidate = entry.mod, entry.candidate

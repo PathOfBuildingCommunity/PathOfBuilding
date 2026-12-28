@@ -472,6 +472,10 @@ function calcs.buildModListForNodeList(env, nodeList, finishJewels)
 	-- dropped, so a single list can be recycled for every node instead of
 	-- allocating one each time.
 	local scratch = env.mode ~= "MAIN" and calcs.newModList(env) or nil
+	local observer = env.queryObserver
+	if observer then
+		observer.inPassive = true
+	end
 	for _, node in pairs(nodeList) do
 		local scale = scratch and not env.queryObserver and getDirectNodeScale(env, node)
 		if scale then
@@ -497,6 +501,9 @@ function calcs.buildModListForNodeList(env, nodeList, finishJewels)
 				node.finalModList = nodeModList
 			end
 		end
+		if observer then
+			observer.inPassive = nil
+		end
 
 		-- Finalise radius jewels
 		for _, rad in pairs(env.radiusJewelList) do
@@ -508,6 +515,9 @@ function calcs.buildModListForNodeList(env, nodeList, finishJewels)
 				rad.item.jewelRadiusData[rad.nodeId] = rad.data
 			end
 		end
+	end
+	if observer then
+		observer.inPassive = nil
 	end
 
 	return modList, explodeSources

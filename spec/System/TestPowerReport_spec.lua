@@ -1335,6 +1335,29 @@ describe("Full DPS passive comparisons", function()
 		end)
 	end
 
+	it("keeps the prepared skills for attributes that a radius jewel only counts inside its radius", function()
+		newBuild()
+		build.characterLevel = 100
+		build.characterLevelAutoMode = false
+		for _, id in ipairs({ 60735, 12412 }) do
+			build.spec:AllocNode(assert(build.spec.nodes[id]))
+		end
+		-- Without a special effect, the jewel adds up the attributes of each passive in its radius.
+		local jewel = new("Item"):Item("Rarity: RARE\nTest Jewel\nPrismatic Jewel\nRadius: Large\nImplicits: 0\n10% increased Damage")
+		build.itemsTab:AddItem(jewel, true)
+		build.spec.jewels[60735] = jewel.id
+		build.itemsTab.sockets[60735].selItemId = jewel.id
+		build.skillsTab:PasteSocketGroup("Fireball 20/0  1")
+		build.skillsTab.socketGroupList[1].includeInFullDPS = true
+		build.configTab.input.customMods = "1% increased Damage per 10 Dexterity"
+		build.configTab:BuildModList()
+		build.buildFlag = true
+		runCallback("OnFrame")
+		assert.are.equal(1, #build.calcsTab.mainEnv.radiusJewelList)
+		local keeps = assertSetupReuse({ "+30 to Dexterity", "30% increased Damage" })
+		assert.are.same({ true, true }, keeps)
+	end)
+
 	it("prepares the skills again when that adds modifiers to the build", function()
 		newBuild()
 		build.skillsTab:PasteSocketGroup("Fireball 20/0  1")
