@@ -37,7 +37,7 @@ local function getCachedOutputValue(env, activeSkill, ...)
 
 	local tempValues = {}
 	for i,v in ipairs({...}) do
-		tempValues[i] = GlobalCache.cachedData[env.mode][uuid].Env.player.output[v]
+		tempValues[i] = GlobalCache.cachedData[env.mode][uuid].Output[v]
 	end
 	return unpack(tempValues)
 end

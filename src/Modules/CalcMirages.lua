@@ -376,7 +376,7 @@ function calcs.mirages(env, costsOnly)
 		if not GlobalCache.cachedData[env.mode][uuid] or env.mode == "CALCULATOR" then
 			calcs.buildActiveSkill(env, env.mode, env.player.mainSkill, uuid, {uuid})
 		end
-		local mainSkillOutputCache = GlobalCache.cachedData[env.mode][uuid].Env.player.output
+		local mainSkillOutputCache = GlobalCache.cachedData[env.mode][uuid].Output
 
 		-- Find the active General's Cry gem to get active properties
 		for _, skill in ipairs(env.player.activeSkillList) do

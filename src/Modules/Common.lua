@@ -953,6 +953,10 @@ function cacheData(uuid, env)
 		PreEffectiveCritChance = env.player.output.PreEffectiveCritChance,
 		CritChance = env.player.output.CritChance,
 		TotalDPS = env.player.output.TotalDPS,
+		-- Trigger rates read these after other skills have been calculated.
+		Output = env.player.output,
+		DPSMultiplier = env.player.mainSkill.skillData.dpsMultiplier,
+		ChanceToTriggerOnCrit = env.player.mainSkill.skillData.chanceToTriggerOnCrit,
 		ActiveSkill = env.player.mainSkill,
 		Env = env,
 	}
