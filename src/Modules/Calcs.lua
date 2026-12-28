@@ -195,30 +195,28 @@ local function getActiveSkillCount(activeSkill)
 	return 1, true
 end
 
--- The first Full DPS pass must calculate the selected skill before any other
--- skill can read its output. Keep the ordinary pass for source-dependent skills.
-local function lastIndependentPowerSkill(env)
-	local lastContributor
+-- Finds the last skill of the Full DPS roll-up, and whether every contributor
+-- can be calculated without the output of another skill.
+local function lastFullDPSSkill(env)
+	local lastSkill
+	local independent = true
 	for _, skill in ipairs(env.player.activeSkillList) do
 		if skill.socketGroup and skill.socketGroup.includeInFullDPS then
 			local _, enabled = getActiveSkillCount(skill)
 			if enabled then
-				if not lastContributor and skill ~= env.player.mainSkill then
-					return false
-				end
-				lastContributor = skill
-				if not independentPlayerSkill(skill) then
-					return false
-				end
+				lastSkill = skill
+				independent = independent and independentPlayerSkill(skill)
 			end
 		end
 	end
-	return lastContributor
+	return lastSkill, independent
 end
 
+-- The report only reads the Full DPS total, so the selected skill needs no
+-- calculation of its own. Triggers and mirages calculate their source on demand.
 function calcs.getFullDPSPowerCalculator(build, calculate)
 	local initialEnv, player, enemy, minion = calcs.initEnv(build, "CALCULATOR")
-	if not lastIndependentPowerSkill(initialEnv) then
+	if not lastFullDPSSkill(initialEnv) then
 		return calculate
 	end
 	-- specCopy gives each candidate its own modifier buckets. It shares the
@@ -241,16 +239,15 @@ function calcs.getFullDPSPowerCalculator(build, calculate)
 		specEnv.reportCache = options and options.reportSetup and options.reportSetup.reportCache
 		local env, cachedPlayerDB, cachedEnemyDB, cachedMinionDB = calcs.initEnv(build, "CALCULATOR", override, specEnv)
 		-- A passive change may alter which skills contribute.
-		local lastSkill = lastIndependentPowerSkill(env)
+		local lastSkill, independent = lastFullDPSSkill(env)
 		if not lastSkill then
 			return calculate(override, useFullDPS, options)
 		end
 		local fullDPS = calcs.calcFullDPS(build, "CALCULATOR", override, {
-			preparedEnv = env, lastPowerSkill = lastSkill,
+			preparedEnv = env, lastPowerSkill = lastSkill, independentSkills = independent,
 			cachedPlayerDB = cachedPlayerDB, cachedEnemyDB = cachedEnemyDB, cachedMinionDB = cachedMinionDB,
 		})
 		-- The report can retain this scalar within the same build revision.
-		-- Source-dependent candidates above run the ordinary calculator instead.
 		return { FullDPS = fullDPS.combinedDPS }, true
 	end
 end
@@ -316,7 +313,7 @@ function calcs.calcFullDPS(build, mode, override, specEnv, queryObserver)
 			if enabled then
 				fullEnv.player.mainSkill = activeSkill
 				local lastPowerSkill = specEnv and specEnv.lastPowerSkill == activeSkill
-				calcs.perform(fullEnv, true, lastPowerSkill and "FullDPS" or nil)
+				calcs.perform(fullEnv, true, lastPowerSkill and specEnv.independentSkills and "FullDPS" or nil)
 				usedEnv = fullEnv
 				local minionName = nil
 				if activeSkill.minion or usedEnv.minion then
@@ -442,8 +439,8 @@ function calcs.calcFullDPS(build, mode, override, specEnv, queryObserver)
 					fullDPS.cullingMulti = usedEnv.player.output.CullMultiplier
 				end
 
-				-- This private report candidate cannot feed another skill. Its final
-				-- pass is never published, so there is no environment to reset.
+				-- No skill follows in this private report pass, so there is no
+				-- environment to reset.
 				if lastPowerSkill then
 					break
 				end

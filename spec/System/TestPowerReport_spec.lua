@@ -1253,7 +1253,62 @@ describe("Full DPS passive comparisons", function()
 		assert.are.equal(base, report({ }).FullDPS)
 	end)
 
-	it("keeps the ordinary calculator when the selected Vaal gem effect comes second", function()
+	-- Compares the total with and without a passive that changes it.
+	local function assertReportMatchesOrdinary(line)
+		local calcs = build.calcsTab.calcs
+		local ordinary, base = calcs.getMiscCalculator(build)
+		local report = calcs.getFullDPSPowerCalculator(build, ordinary)
+		assert.are_not.equal(ordinary, report)
+		assert.is_true(base.FullDPS > 0)
+		local node = { id = -1, type = "Notable", name = "Test Notable", modList = calcs.createModList() }
+		for _, mod in ipairs(modLib.parseMod(line)) do
+			node.modList:AddMod(modLib.setSource(mod, "Tree:-1"))
+		end
+		local withNode = ordinary({ addNodes = { [node] = true } }, true).FullDPS
+		assert.are_not.equal(base.FullDPS, withNode)
+		assert.are.equal(base.FullDPS, report({ }, true).FullDPS)
+		assert.are.equal(withNode, report({ addNodes = { [node] = true } }, true).FullDPS)
+		assert.are.equal(base.FullDPS, report({ }, true).FullDPS)
+	end
+
+	it("rounds more modifiers from the build and the passive separately", function()
+		newBuild()
+		build.skillsTab:PasteSocketGroup("Fireball 20/0  1")
+		build.skillsTab.socketGroupList[1].includeInFullDPS = true
+		build.configTab.input.customMods = "33% more Damage"
+		build.configTab:BuildModList()
+		build.buildFlag = true
+		runCallback("OnFrame")
+		assertReportMatchesOrdinary("17% more Damage")
+	end)
+
+	it("matches the ordinary calculator for minions selected after another skill", function()
+		newBuild()
+		build.skillsTab:PasteSocketGroup("Raise Zombie 20/0  1\nMinion Damage 20/0  1")
+		build.skillsTab:PasteSocketGroup("Summon Raging Spirit 20/0  1\nMinion Speed 20/0  1")
+		for _, group in ipairs(build.skillsTab.socketGroupList) do
+			group.includeInFullDPS = true
+		end
+		build.mainSocketGroup = 2
+		build.buildFlag = true
+		runCallback("OnFrame")
+		assertReportMatchesOrdinary("Minions deal 20% increased Damage")
+	end)
+
+	it("matches the ordinary calculator when the selected attack triggers a contributor", function()
+		newBuild()
+		build.itemsTab:CreateDisplayItemFromRaw("New Item\nShort Bow\nQuality: 0")
+		build.itemsTab:AddDisplayItem()
+		build.skillsTab:PasteSocketGroup("Frenzy 20/0  1\nManaforged Arrows 20/0  1\nRain of Arrows 20/0  1")
+		build.skillsTab.socketGroupList[1].includeInFullDPS = true
+		build.configTab.input.customMods = "33% more Damage\n+1000 to maximum Mana"
+		build.configTab:BuildModList()
+		build.buildFlag = true
+		runCallback("OnFrame")
+		assertReportMatchesOrdinary("17% more Damage")
+	end)
+
+	it("matches the ordinary calculator when the selected Vaal gem effect comes second", function()
 		newBuild()
 		build.skillsTab:PasteSocketGroup("Vaal Reap of Butchery 20/0  1")
 		local group = build.skillsTab.socketGroupList[1]
@@ -1262,13 +1317,10 @@ describe("Full DPS passive comparisons", function()
 		build.buildFlag = true
 		runCallback("OnFrame")
 
-		local calcs = build.calcsTab.calcs
-		local ordinary, base = calcs.getMiscCalculator(build)
-		assert.is_true(base.FullDPS > 0)
-		assert.are.equal(ordinary, calcs.getFullDPSPowerCalculator(build, ordinary))
+		assertReportMatchesOrdinary("10% increased Cast Speed")
 	end)
 
-	it("keeps the selected attack calculation when only Reflection contributes", function()
+	it("matches the ordinary calculator when only Reflection contributes", function()
 		newBuild()
 		build.itemsTab:CreateDisplayItemFromRaw("Rarity: UNIQUE\nThe Saviour\nLegion Sword\nImplicits: 0\nTriggers Level 20 Reflection when Equipped")
 		build.itemsTab:AddDisplayItem()
@@ -1281,9 +1333,6 @@ describe("Full DPS passive comparisons", function()
 		build.buildFlag = true
 		runCallback("OnFrame")
 
-		local calcs = build.calcsTab.calcs
-		local ordinary, base = calcs.getMiscCalculator(build)
-		assert.is_true(base.FullDPS > 0)
-		assert.are.equal(ordinary, calcs.getFullDPSPowerCalculator(build, ordinary))
+		assertReportMatchesOrdinary("10% increased Attack Speed")
 	end)
 end)
