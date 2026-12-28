@@ -639,7 +639,7 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration, list, re
 			self[cacheField] = metrics
 		end
 	end
-	local relevance
+	local observation, nullOutput, addCandidates
 	if not disableRelevance then
 		calcOptions.reportSetup = { skipBaseSnapshot = true, reuseBase = true, reportCache = { } }
 	end
@@ -647,19 +647,21 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration, list, re
 	-- preparing a calculator. Only observe the baseline for new additions.
 	local prepared = false
 	local function calcPower(override, singleKey)
-		if singleKey and override.addNodes and not disableRelevance and not relevance then
-			local observation = self.calcs.newQueryObserver()
-			calcOptions.queryObserver = observation
-			local ok, nullOutput = pcall(calcFunc, { }, useFullDPS, calcOptions)
-			observation:Seal()
+		local addition = not disableRelevance and singleKey and override.addNodes and next(override.addNodes)
+		if addition and not observation then
+			local observer = self.calcs.newQueryObserver()
+			addCandidates(observer)
+			calcOptions.queryObserver = observer
+			local ok, result = pcall(calcFunc, { }, useFullDPS, calcOptions)
+			observer:Seal()
 			calcOptions.queryObserver = nil
 			if not ok then
-				error(nullOutput, 0)
+				error(result, 0)
 			end
-			relevance = self.calcs.newNodeRelevance(self.mainEnv, observation, nullOutput)
+			observation, nullOutput = observer, result
 		end
-		if singleKey and relevance and relevance:CanSkip(override) then
-			return relevance.output, true
+		if addition and observation:IsIrrelevant(singleKey, addition.id) then
+			return nullOutput, true
 		end
 		if useFullDPS and calcBase.FullDPS ~= nil and not prepared then
 			calcFunc = self.calcs.getFullDPSPowerCalculator(self.build, calcFunc)
@@ -729,11 +731,15 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration, list, re
 			end
 		end
 	end
-	local function singleNodePower(node, effect)
+	local function singleNodeKey(node, effect)
 		local key = nodePowerCacheKey(node, radiusNodes, effect)
 		if effect and key == node then
 			key = masteryIdentity(node, effect)
 		end
+		return key
+	end
+	local function singleNodePower(node, effect)
+		local key = singleNodeKey(node, effect)
 		if not cache[key] then
 			cache[key] = calcNodePower(nil, key, node, effect)
 		end
@@ -860,6 +866,37 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration, list, re
 		for _, node in pairs(self.build.spec.tree.clusterNodeMap) do
 			if not node.alloc and node.modKey ~= "" and not self.mainEnv.grantedPassives[node.id] then
 				total = total + 1
+			end
+		end
+	end
+	-- One observed calculation covers everything this search can still add.
+	function addCandidates(observer)
+		local function add(node, effect)
+			local key = singleNodeKey(node, effect)
+			if cache[key] == nil and not observer.candidates[key] then
+				observer:AddCandidate(self.mainEnv, key, effect and buildMasteryEffectNode(node, effect) or node)
+			end
+		end
+		for _, entry in ipairs(distanceList) do
+			for _, node in pairs(entry[2]) do
+				if not node.alloc then
+					add(node)
+				end
+			end
+		end
+		for _, node in ipairs(masteryNodeList) do
+			for _, masteryEffect in ipairs(node.masteryEffects or { }) do
+				local effect = self.build.spec.tree.masteryEffects[masteryEffect.effect]
+				if effect and effect.modKey ~= "" and masteryEffectCanBeAssignedToNode(node, masteryEffect) then
+					add(node, effect)
+				end
+			end
+		end
+		if clusters then
+			for _, node in pairs(self.build.spec.tree.clusterNodeMap) do
+				if not node.alloc and node.modKey ~= "" and not self.mainEnv.grantedPassives[node.id] then
+					add(node)
+				end
 			end
 		end
 	end

@@ -1,42 +1,122 @@
 -- Path of Building
--- Conservative, per-execution evidence for add-node calculation pruning.
+-- Finds the passives that cannot change a calculation, by evaluating their
+-- modifiers wherever one unmodified calculation looks up a modifier.
 local calcs = require("Modules.CalcBase")
 local band = bit.band
 
 ---@class CalcQueryObserver
 ---@field active boolean
 ---@field recorded boolean?
----@field queries table
----@field signatures table
+---@field queries table<string, boolean> Every modifier name that was looked up.
 ---@field nodes table
+---@field candidates table Candidate passives by score key.
+---@field entries table Their modifiers by name.
+---@field evaluating table? Candidate whose own tags are being evaluated.
 local observer = { }
 observer.__index = observer
 
 function calcs.newQueryObserver()
-	return setmetatable({ active = true, queries = { }, signatures = { }, nodes = { } }, observer)
+	return setmetatable({ active = true, queries = { }, nodes = { }, candidates = { }, entries = { } }, observer)
 end
 
-function observer:Query(modType, flags, keywordFlags, source, ...)
+local function addEntry(self, candidate, mod, onEnemy)
+	local entries = self.entries[mod.name]
+	if not entries then
+		entries = { }
+		self.entries[mod.name] = entries
+	end
+	entries[#entries + 1] = { mod = mod, candidate = candidate, onEnemy = onEnemy }
+end
+
+-- Leave out passives which do more than add modifiers. They are always calculated.
+function observer:AddCandidate(env, key, node)
+	local mods, grantsSkill, explodes = calcs.probeNodeContribution(env, node)
+	if not mods or grantsSkill or explodes then
+		return
+	end
+	for _, mod in ipairs(mods) do
+		for _, tag in ipairs(mod) do
+			-- EvalMod writes the divisor into the shared tag.
+			if tag.divVar then
+				return
+			end
+		end
+	end
+	local candidate = { }
+	self.candidates[key] = candidate
+	for _, mod in ipairs(mods) do
+		addEntry(self, candidate, mod)
+	end
+end
+
+local function hasEffect(mod, value)
+	if mod.type == "FLAG" then
+		return value
+	elseif type(value) == "number" and mod.type ~= "OVERRIDE" and mod.type ~= "LIST" then
+		return value ~= 0
+	end
+	return value ~= nil
+end
+
+local function evaluate(self, entry, store, cfg)
+	local mod, candidate = entry.mod, entry.candidate
+	-- A lookup that only checks for a modifier has no value to compare. High
+	-- precision multipliers change the rounding of the others, even at zero.
+	if not store or entry.busy or (mod.type == "MORE" and data.highPrecisionMods[mod.name]) then
+		candidate.relevant = true
+		return
+	end
+	local value = mod.value
+	if mod[1] then
+		local outer = self.evaluating
+		self.evaluating = candidate
+		entry.busy = true
+		value = store:EvalMod(mod, cfg)
+		entry.busy = nil
+		self.evaluating = outer
+	end
+	if not hasEffect(mod, value) then
+		return
+	end
+	if mod.name == "EnemyModifier" and type(value) == "table" and value.mod then
+		-- The calculation moves this modifier to the enemy. Follow it there.
+		local enemyMod = modLib.setSource(copyTable(value.mod), value.mod.source or mod.source)
+		local id = modLib.formatMod(enemyMod)
+		entry.moved = entry.moved or { }
+		if not entry.moved[id] then
+			entry.moved[id] = true
+			addEntry(self, candidate, enemyMod, true)
+		end
+	else
+		candidate.relevant = true
+	end
+end
+
+---@param store ModStore|boolean|nil Where to evaluate tags. False if no other modifier can change the result, nil if its mere presence can.
+function observer:Query(store, cfg, modType, flags, keywordFlags, source, ...)
 	if not self.active then
 		return
 	end
-	-- The same type and flags occur across many modifier names. Store a
-	-- single immutable signature for the duration of this observation.
-	local key = (modType or "*") .. ":" .. flags .. ":" .. keywordFlags
-	local signature = self.signatures[key]
-	if not signature then
-		signature = { type = modType, flags = flags, keywordFlags = keywordFlags }
-		self.signatures[key] = signature
-	end
+	-- While a candidate's tags are evaluated, only its own modifiers can matter.
+	local only = self.evaluating
+	-- Enemies and minions never hold a passive's own modifiers, only the ones
+	-- moved to the enemy. MinionModifier already counts where it is looked up.
+	local actor = store and store.actor
+	local otherActor = actor and (actor.minionData or (actor.player and actor.player ~= actor))
 	for i = 1, select("#", ...) do
 		local name = select(i, ...)
 		if name then
-			local signatures = self.queries[name]
-			if not signatures then
-				signatures = { }
-				self.queries[name] = signatures
+			self.queries[name] = true
+			local entries = store ~= false and self.entries[name]
+			for j = 1, entries and #entries or 0 do
+				local entry = entries[j]
+				local mod, candidate = entry.mod, entry.candidate
+				if not candidate.relevant and (entry.onEnemy or not otherActor) and (not only or only == candidate) and (not modType or modType == mod.type)
+					and band(flags, mod.flags) == mod.flags and MatchKeywordFlags(keywordFlags, mod.keywordFlags)
+					and (not source or (mod.source and mod.source:match("[^:]+") == source)) then
+					evaluate(self, entry, store, cfg)
+				end
 			end
-			signatures[key] = signature
 		end
 	end
 end
@@ -54,63 +134,10 @@ function observer:Seal()
 	self.active = false
 end
 
-local function matchesQuery(queries, mod)
-	local signatures = queries[mod.name]
-	if not signatures then
-		return false
-	end
-	for _, query in pairs(signatures) do
-		if (not query.type or query.type == mod.type) and band(query.flags, mod.flags) == mod.flags and MatchKeywordFlags(query.keywordFlags, mod.keywordFlags) then
-			return true
-		end
-	end
-	return false
-end
-
-local relevance = { }
-relevance.__index = relevance
-
-function calcs.newNodeRelevance(env, observation, output)
-	return setmetatable({
-		env = env, observation = observation, output = output,
-		enabled = not observation.active and observation.recorded,
-	}, relevance)
-end
-
-function relevance:IsIrrelevant(node)
-	if not self.enabled or type(node) ~= "table" then
-		return false
-	end
-	if self.observation.nodes[node.id] then
-		return false
-	end
-	local mods, grantsSkill, explodes = calcs.probeNodeContribution(self.env, node)
-	if not mods or grantsSkill or explodes then
-		return false
-	end
-	for _, mod in ipairs(mods) do
-		if matchesQuery(self.observation.queries, mod) then
-			return false
-		end
-	end
-	return true
-end
-
-function relevance:CanSkip(override)
-	if not self.enabled or not override.addNodes or not next(override.addNodes) or override.removeNodes then
-		return false
-	end
-	for key in pairs(override) do
-		if key ~= "addNodes" then
-			return false
-		end
-	end
-	for node in pairs(override.addNodes) do
-		if not self:IsIrrelevant(node) then
-			return false
-		end
-	end
-	return true
+-- Every lookup returned the same value with or without this passive.
+function observer:IsIrrelevant(key, nodeId)
+	local candidate = self.candidates[key]
+	return not self.active and self.recorded and candidate ~= nil and not candidate.relevant and not self.nodes[nodeId]
 end
 
 return calcs

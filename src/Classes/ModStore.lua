@@ -173,7 +173,7 @@ function ModStoreClass:Sum(modType, cfg, ...)
 		source = cfg.source
 	end
 	if self.queryObserver and self.queryObserver.active then
-		self.queryObserver:Query(modType, flags, keywordFlags, source, ...)
+		self.queryObserver:Query(self, cfg, modType, flags, keywordFlags, source, ...)
 	end
 	return self:SumInternal(self, modType, cfg, flags, keywordFlags, source, ...)
 end
@@ -190,7 +190,7 @@ function ModStoreClass:More(cfg, ...)
 		source = cfg.source
 	end
 	if self.queryObserver and self.queryObserver.active then
-		self.queryObserver:Query("MORE", flags, keywordFlags, source, ...)
+		self.queryObserver:Query(self, cfg, "MORE", flags, keywordFlags, source, ...)
 	end
 	return self:MoreInternal(self, cfg, flags, keywordFlags, source, ...)
 end
@@ -204,7 +204,10 @@ function ModStoreClass:Flag(cfg, ...)
 		source = cfg.source
 	end
 	if self.queryObserver and self.queryObserver.active then
-		self.queryObserver:Query("FLAG", flags, keywordFlags, source, ...)
+		-- Another flag cannot change a query that already succeeds.
+		local result = self:FlagInternal(self, cfg, flags, keywordFlags, source, ...)
+		self.queryObserver:Query(not result and self, cfg, "FLAG", flags, keywordFlags, source, ...)
+		return result
 	end
 	return self:FlagInternal(self, cfg, flags, keywordFlags, source, ...)
 end
@@ -221,7 +224,7 @@ function ModStoreClass:Override(cfg, ...)
 		source = cfg.source
 	end
 	if self.queryObserver and self.queryObserver.active then
-		self.queryObserver:Query("OVERRIDE", flags, keywordFlags, source, ...)
+		self.queryObserver:Query(self, cfg, "OVERRIDE", flags, keywordFlags, source, ...)
 	end
 	return self:OverrideInternal(self, cfg, flags, keywordFlags, source, ...)
 end
@@ -238,7 +241,7 @@ function ModStoreClass:List(cfg, ...)
 		source = cfg.source
 	end
 	if self.queryObserver and self.queryObserver.active then
-		self.queryObserver:Query("LIST", flags, keywordFlags, source, ...)
+		self.queryObserver:Query(self, cfg, "LIST", flags, keywordFlags, source, ...)
 	end
 	local result = { }
 	self:ListInternal(self, result, cfg, flags, keywordFlags, source, ...)
@@ -258,7 +261,7 @@ function ModStoreClass:Tabulate(modType, cfg, ...)
 		source = cfg.source
 	end
 	if self.queryObserver and self.queryObserver.active then
-		self.queryObserver:Query(modType, flags, keywordFlags, source, ...)
+		self.queryObserver:Query(self, cfg, modType, flags, keywordFlags, source, ...)
 	end
 	local result = { }
 	self:TabulateInternal(self, result, modType, cfg, flags, keywordFlags, source, ...)
@@ -304,7 +307,7 @@ function ModStoreClass:HasMod(modType, cfg, ...)
 		source = cfg.source
 	end
 	if self.queryObserver and self.queryObserver.active then
-		self.queryObserver:Query(modType, flags, keywordFlags, source, ...)
+		self.queryObserver:Query(nil, cfg, modType, flags, keywordFlags, source, ...)
 	end
 	return self:HasModInternal(modType, flags, keywordFlags, source, ...)
 end

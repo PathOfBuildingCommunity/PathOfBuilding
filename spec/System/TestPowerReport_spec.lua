@@ -975,43 +975,64 @@ describe("Power report relevance", function()
 		assertReportParity()
 	end)
 
-	it("keeps probes immutable and requires complete add-only path evidence", function()
-		local calcs = build.calcsTab.calcs
-		local observation = calcs.newQueryObserver()
-		observation:Query("BASE", 0, 0, nil, "Life")
-		observation.recorded = true
-		observation:Seal()
-		local relevance = calcs.newNodeRelevance(build.calcsTab.mainEnv, observation, { })
-		local node = { id = -1, type = "Normal", modList = { modLib.createMod("Unused", "BASE", 1) }, grantedSkills = { "untouched" } }
-		local matching = { id = -1, type = "Normal", modList = { modLib.createMod("Life", "BASE", 0) } }
-		local before = copyTable(node)
-		assert.is_true(relevance:CanSkip({ addNodes = { [node] = true } }))
-		assert.same(before, node)
-		assert.is_false(relevance:CanSkip({ addNodes = { [node] = true, [matching] = true } }))
-		assert.is_false(relevance:CanSkip({ addNodes = { } }))
-		assert.is_false(relevance:CanSkip({ addNodes = { [123] = true } }))
-		assert.is_false(relevance:CanSkip({ addNodes = { [node] = true }, removeNodes = { } }))
-		local allocation = { }
-		local observedIDs = calcs.newQueryObserver()
-		observedIDs:ObserveNodes(allocation)
-		assert.is_nil(allocation[node.id])
-		observedIDs.recorded = true
-		observedIDs:Seal()
-		assert.is_false(calcs.newNodeRelevance(build.calcsTab.mainEnv, observedIDs, { }):IsIrrelevant(node))
-		local radiusEnv = { radiusJewelList = { { nodes = { [node.id] = node } } }, extraRadiusNodeList = { } }
-		assert.is_false(calcs.newNodeRelevance(radiusEnv, observation, { }):IsIrrelevant(node))
-		for _, mod in ipairs({
-			modLib.createMod("ExtraSkill", "LIST", { name = "Fireball", skillId = "Fireball", level = 1 }),
-			modLib.createMod("CanExplode", "FLAG", true),
-		}) do
-			local product = { id = -2, type = "Normal", modList = { mod } }
-			assert.is_false(relevance:IsIrrelevant(product))
+	it("skips only passives that change nothing where the calculation looks", function()
+		local calcs, env = build.calcsTab.calcs, build.calcsTab.mainEnv
+		local store, enemy
+		local function skips(node, lookup, sourceEnv)
+			local observer = calcs.newQueryObserver()
+			store = new("ModDB"):ModDB(nil, observer)
+			store.actor = { output = { Life = 100 } }
+			enemy = new("ModDB"):ModDB(nil, observer)
+			enemy.actor = { player = store.actor }
+			observer:AddCandidate(sourceEnv or env, node, node)
+			if lookup then lookup(observer) end
+			observer.recorded = true
+			observer:Seal()
+			return observer:IsIrrelevant(node, node.id)
 		end
-		local countObserver = calcs.newQueryObserver()
-		countObserver:Query("BASE", 0, 0, nil, "Multiplier:AllocatedNotable")
-		countObserver.recorded = true
-		countObserver:Seal()
-		assert.is_false(calcs.newNodeRelevance(build.calcsTab.mainEnv, countObserver, { }):IsIrrelevant({ id = -3, type = "Notable", modList = { } }))
+		local function passive(...)
+			return { id = -1, type = "Normal", modList = { ... }, grantedSkills = { "untouched" } }
+		end
+		local mod = modLib.createMod
+		local function life() store:Sum("BASE", nil, "Life") end
+		local node = passive(mod("Life", "BASE", 5))
+		local before = copyTable(node)
+		assert.is_true(skips(node))
+		assert.is_false(skips(node, life))
+		assert.same(before, node)
+		assert.is_false(skips(node, function() store:HasMod("BASE", nil, "Life") end))
+		assert.is_true(skips(node, function() store:Sum("INC", nil, "Life") end))
+
+		-- An unmet condition is evaluated in place. Another modifier can meet it.
+		local conditional = mod("Life", "BASE", 5, "", { type = "Condition", var = "Test" })
+		assert.is_true(skips(passive(conditional), life))
+		assert.is_false(skips(passive(conditional), function() store.conditions.Test = true life() end))
+		assert.is_false(skips(passive(conditional, mod("Condition:Test", "FLAG", true)), life))
+
+		local flag = passive(mod("TestFlag", "FLAG", true))
+		assert.is_false(skips(flag, function() store:Flag(nil, "TestFlag") end))
+		assert.is_true(skips(flag, function() store:NewMod("TestFlag", "FLAG", true) store:Flag(nil, "TestFlag") end))
+
+		-- Follow a modifier to the enemy.
+		local exposed = passive(mod("EnemyModifier", "LIST", { mod = mod("DamageTaken", "INC", 5) }))
+		local function apply() store:Tabulate(nil, nil, "EnemyModifier") end
+		assert.is_true(skips(exposed, apply))
+		assert.is_false(skips(exposed, function() apply() enemy:Sum("INC", nil, "DamageTaken") end))
+		-- Its other modifiers never reach the enemy, which may not have any stats.
+		local perStat = passive(mod("Life", "BASE", 1, "", { type = "PerStat", stat = "ManaUnreserved" }))
+		assert.is_true(skips(perStat, function() enemy:Sum("BASE", nil, "Life") end))
+
+		assert.is_false(skips(node, function(observer)
+			local allocation = { }
+			observer:ObserveNodes(allocation)
+			assert.is_nil(allocation[node.id])
+		end))
+		assert.is_false(skips(node, nil, { radiusJewelList = { { nodes = { [node.id] = node } } }, extraRadiusNodeList = { } }))
+		assert.is_false(skips(passive(mod("ExtraSkill", "LIST", { name = "Fireball", skillId = "Fireball", level = 1 }))))
+		assert.is_false(skips(passive(mod("CanExplode", "FLAG", true))))
+		local notable = { id = -3, type = "Notable", modList = { } }
+		assert.is_true(skips(notable))
+		assert.is_false(skips(notable, function() store:Sum("BASE", nil, "Multiplier:AllocatedNotable") end))
 	end)
 
 	it("skips hidden paths but keeps zero and negative nodes on the path to a visible upgrade", function()
@@ -1040,7 +1061,7 @@ describe("Power report relevance", function()
 			local added = override.addNodes or { }
 			local value = 100
 			if options.queryObserver then
-				options.queryObserver:Query("BASE", 0, 0, nil, "First", "Prefix", "Conditional")
+				options.queryObserver:Query(nil, nil, "BASE", 0, 0, nil, "First", "Prefix", "Conditional")
 				options.queryObserver.recorded = true
 			end
 			if added[first] and added[prefix] then
