@@ -1,3 +1,11 @@
+local function finishReport(tab)
+	for _ = 1, 10000 do
+		if not tab.powerBuilder and not tab.powerBuildFlag then return end
+		tab:BuildPower()
+	end
+	error("Power report did not finish")
+end
+
 describe("PowerReportListControl", function()
 	local PowerReportListControl
 
@@ -427,23 +435,28 @@ describe("Power report scalar precalculation", function()
 		assert.is_true(expandedCalls < firstCalls)
 	end)
 
-	it("does not mark the normal build dirty for a metric-only switch", function()
+	it("replaces the scores on a metric-only switch without marking the normal build dirty", function()
+		local tab = build.calcsTab
 		build.buildFlag = false
+		build.treeTab:SetPowerCalc(findStat("TotalDPS"))
+		finishReport(tab)
+		local hitPower = snapshotPower(tab)
 		build.treeTab:SetPowerCalc(findStat("Life"))
 		assert.is_false(build.buildFlag)
-		assert.is_true(build.calcsTab.powerBuildFlag)
+		assert.is_true(tab.powerBuildFlag)
+		finishReport(tab)
+		local lifePower = snapshotPower(tab)
+		assert.is_not.same(hitPower.nodes, lifePower.nodes)
+
+		tab.powerMetricCache = nil
+		tab.powerMax = nil
+		tab.powerBuildFlag = true
+		finishReport(tab)
+		assert.same(snapshotPower(tab), lifePower)
 	end)
 end)
 
 describe("On-demand Full DPS power reports", function()
-	local function finishReport(tab)
-		for _ = 1, 10000 do
-			if not tab.powerBuilder and not tab.powerBuildFlag then return end
-			tab:BuildPower()
-		end
-		error("Power report did not finish")
-	end
-
 	it("searches the whole tree by default and calculates Per Point only when requested", function()
 		newBuild()
 		build.skillsTab:PasteSocketGroup("Fireball 20/0  1")
@@ -668,24 +681,29 @@ describe("Power report cluster calculations", function()
 		assert.are.equal(1, completions)
 	end)
 
-	it("applies a depth decrease to the running builder without replacing it", function()
+	it("clears out-of-range scores when the depth decreases during a calculation", function()
 		local clock = 0
 		_G.GetTime = function() clock = clock + 101; return clock end
 		calcsTab.miscCalculator[1] = function() return calcsTab.miscCalculator[2] end
-		calcsTab.nodePowerMaxDepth = 10
-		calcsTab.powerStat = data.powerStatList[1]
-		calcsTab.powerBuildFlag = true
-		calcsTab:BuildPower()
-		local builder = calcsTab.powerBuilder
-		calcsTab:BuildPower()
-		calcsTab.nodePowerMaxDepth = 1
-		for _ = 1, 10000 do
-			if not calcsTab.powerBuilder then break end
-			assert.are.equal(builder, calcsTab.powerBuilder)
-			calcsTab:BuildPower()
+		local function hasDistantScore()
+			for _, node in pairs(build.spec.nodes) do
+				if node.power.singleStat and node.power.distance and node.power.distance > 1 then
+					return true
+				end
+			end
+			return false
 		end
-		assert.is_nil(calcsTab.powerBuilder)
-		assert.are.equal("dead", coroutine.status(builder))
+		build.treeTab:SetPowerReportDepth(10)
+		build.treeTab:SetPowerCalc(hitDPS)
+		for _ = 1, 10000 do
+			calcsTab:BuildPower()
+			if hasDistantScore() then break end
+		end
+		assert.is_not_nil(calcsTab.powerBuilder)
+		assert.is_true(hasDistantScore())
+		build.treeTab:SetPowerReportDepth(1)
+		finishReport(calcsTab)
+		assert.is_false(hasDistantScore())
 	end)
 
 end)
@@ -765,6 +783,25 @@ Passive Skills in Radius also grant +5 to maximum Life
 		assert(effectNode.modKey == cluster.modKey, "The mastery and notable must have identical modifiers")
 		assert(tab.clusterPower[cluster] == 0, "Low Tolerance must not grant a mastery damage bonus")
 		assert(mastery.power.masteryEffects[effect.id].singleStat > 0, "Allocating a new mastery type must grant the damage bonus")
+
+		-- Effects of one mastery share the nodes leading to it, not the score of the whole path.
+		local lifeMastery = assert(build.spec.nodes[12382])
+		assert(lifeMastery.name == "Life Mastery" and lifeMastery.pathDist == 5)
+		tab.powerStat = findPowerStat("Life")
+		tab.nodePowerMaxDepth = 5
+		tab:PowerBuilder()
+		local calculate, base = tab:GetMiscCalculator()
+		for _, effectId in ipairs({ 47642, 34242 }) do
+			local option = { id = lifeMastery.id, type = "Mastery", name = lifeMastery.name, sd = build.spec.tree.masteryEffects[effectId].sd }
+			build.spec.tree:ProcessStats(option)
+			local addNodes = { [option] = true }
+			for _, node in ipairs(lifeMastery.path) do
+				if node ~= lifeMastery then addNodes[node] = true end
+			end
+			local expected = calculate({ addNodes = addNodes }).Life - base.Life
+			assert.is_true(expected > 0)
+			assert.are.equal(expected, lifeMastery.power.masteryEffects[effectId].pathPower)
+		end
 	end)
 
 	it("includes passive effect added after modifier parsing", function()
