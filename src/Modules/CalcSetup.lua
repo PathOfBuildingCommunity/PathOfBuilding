@@ -1132,8 +1132,11 @@ function calcs.initEnv(build, mode, override, specEnv, queryObserver)
 			env.queryObserver:ObserveNodes(nodes)
 		end
 		env.allocNodes = nodes
-		env.initialNodeModDB = calcs.buildModListForNodeList(env, env.allocNodes, true)
-		modLib.mergeKeystones(env, env.initialNodeModDB)
+		-- Only the item setup and the granted passives read this list.
+		if not accelerate.requirementsItems then
+			env.initialNodeModDB = calcs.buildModListForNodeList(env, env.allocNodes, true)
+			modLib.mergeKeystones(env, env.initialNodeModDB)
+		end
 	end
 
 	calcs.addAllocatedNodeCountMods(modDB, env.allocatedNodeCounts)
@@ -1759,8 +1762,8 @@ function calcs.initEnv(build, mode, override, specEnv, queryObserver)
 		env.modDB:AddList(passives.modList)
 		env.explodeSources = tableConcat(passives.explodeSources, env.explodeSources)
 	end
-	-- Only a real radius function needs a second setup pass.
-	if not accelerate.nodeAlloc and not override.extraJewelFuncs then
+	-- Only a real radius function needs a second setup pass. Kept items already have it.
+	if not accelerate.nodeAlloc and not accelerate.requirementsItems and not override.extraJewelFuncs then
 		local extra = env.modDB:Tabulate("LIST", nil, "ExtraJewelFunc")
 		if extra[1] then
 			-- Keep the first pass's actor out of the caller's override.
