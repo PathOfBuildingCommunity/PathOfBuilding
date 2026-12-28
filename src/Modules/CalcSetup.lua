@@ -1142,6 +1142,7 @@ function calcs.initEnv(build, mode, override, specEnv, queryObserver)
 	if not accelerate.requirementsItems then
 		local items = {}
 		local jewelLimits = {}
+		local corruptedJewelEffect = {} -- from The Adorned, by rarity
 		for _, slot in ipairs(build.itemsTab.orderedSlots) do
 			local slotName = slot.slotName
 			if slotName == "Graft 1" or slotName == "Graft 2" then
@@ -1197,10 +1198,10 @@ function calcs.initEnv(build, mode, override, specEnv, queryObserver)
 					end
 					if item and item.type == "Jewel" and item.name:match("The Adorned, Crimson Jewel") then
 						if item.jewelData.corruptedMagicJewelIncEffect then
-							env.modDB.multipliers["CorruptedMagicJewelEffect"] = item.jewelData.corruptedMagicJewelIncEffect / 100
+							corruptedJewelEffect.MAGIC = item.jewelData.corruptedMagicJewelIncEffect / 100
 						end
 						if item.jewelData.corruptedRareJewelIncEffect then
-							env.modDB.multipliers["CorruptedRareJewelEffect"] = item.jewelData.corruptedRareJewelIncEffect / 100
+							corruptedJewelEffect.RARE = item.jewelData.corruptedRareJewelIncEffect / 100
 						end
 					end
 					if item.limit and not env.configInput.ignoreJewelLimits then
@@ -1597,8 +1598,8 @@ function calcs.initEnv(build, mode, override, specEnv, queryObserver)
 						combinedList:MergeMod(mod)
 					end
 					env.itemModDB:ScaleAddList(combinedList, scale)
-				elseif env.modDB.multipliers["Corrupted" .. item.rarity:gsub("(%a)(%u*)", function(a, b) return a..string.lower(b) end) .. "JewelEffect"] and item.type == "Jewel" and item.corrupted and slot.nodeId and item.base.subType ~= "Charm" and not env.spec.nodes[slot.nodeId].containJewelSocket then
-					scale = scale + env.modDB.multipliers["Corrupted" .. item.rarity:gsub("(%a)(%u*)", function(a, b) return a..string.lower(b) end) .. "JewelEffect"]
+				elseif corruptedJewelEffect[item.rarity] and item.type == "Jewel" and item.corrupted and slot.nodeId and item.base.subType ~= "Charm" and not env.spec.nodes[slot.nodeId].containJewelSocket then
+					scale = scale + corruptedJewelEffect[item.rarity]
 					local combinedList = calcs.newModList(env)
 					for _, mod in ipairs(srcList) do
 						combinedList:MergeMod(mod)
