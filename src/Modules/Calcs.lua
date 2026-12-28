@@ -6,6 +6,7 @@
 local pairs = pairs
 local ipairs = ipairs
 local t_insert = table.insert
+local t_remove = table.remove
 local s_format = string.format
 local m_min = math.min
 local m_ceil = math.ceil
@@ -97,7 +98,8 @@ end
 
 -- Calculations write to the skills, their own tables and the actors. The base
 -- modifier list of a skill and the socket group belong to the setup or the build.
-local function saveCalculationState(env)
+-- withModifiers also keeps the modifiers of the player and the enemy.
+local function saveCalculationState(env, withModifiers)
 	local saved = { }
 	local function save(tbl)
 		if tbl then
@@ -123,6 +125,16 @@ local function saveCalculationState(env)
 			end
 		end
 		save(skill.minion and skill.minion.itemList)
+	end
+	if withModifiers then
+		for _, db in ipairs({ env.modDB, env.enemyDB }) do
+			save(db.conditions)
+			save(db.multipliers)
+			save(db.mods)
+			for _, mods in pairs(db.mods) do
+				save(mods)
+			end
+		end
 	end
 	return saved
 end
@@ -620,21 +632,35 @@ function calcs.calcFullDPS(build, mode, override, specEnv, queryObserver)
 	return fullDPS
 end
 
--- Process active skill; a trigger-source cost probe returns the partial output of a rejected candidate
-function calcs.buildActiveSkill(env, mode, skill, targetUUID, limitedProcessingFlags, minimumCost, sourceCache)
-	-- Only a rejected probe's environment can be reused: published results keep referencing theirs
-	local setup = sourceCache and sourceCache.rejectedEnv
-	if setup then
-		sourceCache.rejectedEnv = nil
-		setup.env.reportCache = env.reportCache
-	elseif not sourceCache or env.reportCache then
+-- Process active skill; a trigger-source cost probe returns the partial output of a rejected candidate.
+-- The sources of one override start from the same setup, so a finished one hands its environment to the
+-- next. Mirages copy the published skill later and set keepsEnv.
+function calcs.buildActiveSkill(env, mode, skill, targetUUID, limitedProcessingFlags, minimumCost, keepsEnv)
+	local shares = mode == "CALCULATOR" and not keepsEnv and not env.queryObserver
+	-- Keeping the state only pays off with a second source. After the first passive
+	-- with more than one, a report keeps it from the first source on.
+	local cache = env.reportCache
+	if cache and env.freeSources then
+		cache.severalSources = true
+	end
+	local keepsState = shares and (env.freeSources or cache and cache.severalSources)
+	local free = env.freeSources or { }
+	local source = shares and t_remove(free)
+	if source then
+		restoreCalculationState(source.saved)
+	else
 		-- Trigger sources use the same passive override. Avoid rebuilding
 		-- the live gem tooltips in their nested setup as well.
-		setup = { skipBaseSnapshot = not sourceCache, reportCache = env.reportCache }
+		source = { env = calcs.initEnv(env.build, mode, env.override, { skipBaseSnapshot = true, reportCache = env.reportCache }, env.queryObserver) }
+		source.saved = keepsState and saveCalculationState(source.env, true)
 	end
-	local fullEnv, cachedPlayerDB, cachedEnemyDB, cachedMinionDB = calcs.initEnv(env.build, mode, env.override, setup, env.queryObserver)
+	local fullEnv = source.env
 	fullEnv.buildBreakdown = false
 	fullEnv.triggerSourceCost = minimumCost
+	if shares then
+		-- A source can need sources itself. One in use is not in the list.
+		env.freeSources, fullEnv.freeSources, fullEnv.sharesSetup = free, free, true
+	end
 
 	-- env.limitedSkills contains a map of uuids that should be limited in calculation
 	-- this is in order to prevent infinite recursion loops
@@ -655,14 +681,12 @@ function calcs.buildActiveSkill(env, mode, skill, targetUUID, limitedProcessingF
 			local result = calcs.perform(fullEnv, true, costsOnly and "SkillCosts" or nil)
 			-- A published skill or rejected probe can outlive this report.
 			fullEnv.reportCache = nil
-			if costsOnly then
-				return fullEnv.player.output
+			local output = fullEnv.player.output
+			if source.saved then
+				t_insert(free, source)
 			end
-			if result == false then
-				if sourceCache and not fullEnv.minion and not activeSkill.mirage and not activeSkill.skillFlags.globalTrigger then
-					sourceCache.rejectedEnv = { env = fullEnv, cachedPlayerDB = cachedPlayerDB, cachedEnemyDB = cachedEnemyDB, cachedMinionDB = cachedMinionDB, accelerate = { nodeAlloc = not (env.override.addNodes or env.override.removeNodes), requirementsItems = true, requirementsGems = true, skills = true } }
-				end
-				return fullEnv.player.output
+			if costsOnly or result == false then
+				return output
 			end
 			return
 		end

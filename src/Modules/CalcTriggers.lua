@@ -105,7 +105,7 @@ local function findTriggerSkill(env, skill, source, triggerRate, comparer, minim
 		return source, triggerRate, source and cacheSkillUUID(source, env)
 	end
 	if not GlobalCache.cachedData[env.mode][uuid] or env.mode == "CALCULATOR" and not rawequal(reused, GlobalCache.cachedData[env.mode][uuid]) then
-		local rejectedOutput = calcs.buildActiveSkill(env, env.mode, skill, uuid, nil, sourceCache and minimumCost, sourceCache)
+		local rejectedOutput = calcs.buildActiveSkill(env, env.mode, skill, uuid, nil, sourceCache and minimumCost)
 		if rejectedOutput then
 			-- The probe is never published, so drop an older override's entry before a nested consumer reads it
 			GlobalCache.cachedData[env.mode][uuid] = nil

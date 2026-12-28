@@ -957,8 +957,9 @@ function cacheData(uuid, env)
 		Output = env.player.output,
 		DPSMultiplier = env.player.mainSkill.skillData.dpsMultiplier,
 		ChanceToTriggerOnCrit = env.player.mainSkill.skillData.chanceToTriggerOnCrit,
-		ActiveSkill = env.player.mainSkill,
-		Env = env,
+		-- The next source resets a shared environment.
+		ActiveSkill = not env.sharesSetup and env.player.mainSkill or nil,
+		Env = not env.sharesSetup and env or nil,
 	}
 end
 

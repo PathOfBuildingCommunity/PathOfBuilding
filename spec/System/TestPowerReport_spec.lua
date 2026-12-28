@@ -1453,4 +1453,233 @@ describe("Full DPS passive comparisons", function()
 
 		assertReportMatchesOrdinary("10% increased Attack Speed")
 	end)
+
+	-- Runs func with a newly prepared environment for every source skill.
+	local function withFreshSources(func)
+		local calcs = build.calcsTab.calcs
+		local buildActiveSkill = calcs.buildActiveSkill
+		calcs.buildActiveSkill = function(env, ...)
+			env.freeSources = nil
+			return buildActiveSkill(env, ...)
+		end
+		local ok, result = pcall(func)
+		calcs.buildActiveSkill = buildActiveSkill
+		assert(ok, result)
+		return result
+	end
+
+	-- Calculates every skill as a source of the same passive. Returns the
+	-- results, how many environments were prepared for them, and how many
+	-- results were published without the environment.
+	local function calculateSources(queryObserver)
+		local calcs = build.calcsTab.calcs
+		local node = { id = -1, type = "Notable", name = "Test Notable", modList = calcs.createModList() }
+		node.modList:AddMod(modLib.setSource(modLib.parseMod("30% increased Damage")[1], "Tree:-1"))
+		local env = calcs.initEnv(build, "CALCULATOR", { addNodes = { [node] = true } }, nil, queryObserver)
+		local results, prepared, shared, init = { }, 0, 0, calcs.initEnv
+		calcs.initEnv = function(...)
+			prepared = prepared + 1
+			return init(...)
+		end
+		local ok, err = pcall(function()
+			-- Twice, so that every skill also follows a different one.
+			for round = 1, 2 do
+				for _, skill in ipairs(env.player.activeSkillList) do
+					local uuid = cacheSkillUUID(skill, env)
+					calcs.buildActiveSkill(env, "CALCULATOR", skill, uuid, { uuid })
+					local entry = GlobalCache.cachedData.CALCULATOR[uuid]
+					table.insert(results, entry.Output)
+					shared = shared + (entry.Env and 0 or 1)
+				end
+			end
+		end)
+		calcs.initEnv = init
+		assert(ok, err)
+		return results, prepared, shared
+	end
+
+	-- A buff, a curse, a minion, a guard skill and a skill with a source of its own.
+	local function pasteSourceSkills()
+		newBuild()
+		for _, gems in ipairs({ "Arc", "Blight", "Frostbite", "Raise Zombie", "Steelskin", "Wrath", "Righteous Fire" }) do
+			build.skillsTab:PasteSocketGroup(gems .. " 20/0  1")
+		end
+		runCallback("OnFrame")
+		-- At maximum stages, Blight calculates its cast speed and duration in a nested pass.
+		build.skillsTab.socketGroupList[2].displaySkillList[1].activeEffect.srcInstance.skillPart = 2
+		build.configTab.input.customMods = "33% more Damage\n+3 to maximum Power Charges\nGain a Power Charge on Hit"
+		build.configTab.input.usePowerCharges = true
+		build.configTab:BuildModList()
+		build.buildFlag = true
+		runCallback("OnFrame")
+	end
+
+	it("calculates all source skills of a passive on a shared environment", function()
+		pasteSourceSkills()
+		local expected = withFreshSources(calculateSources)
+		local actual, prepared, shared = calculateSources()
+		assert.are.equal(14, #expected)
+		assert.is_true(expected[1].TotalDPS > 0)
+		for index, output in ipairs(expected) do
+			assert.are.same(output, actual[index])
+		end
+		-- The first source is not reused yet. Blight is still in progress when it needs its own source.
+		assert.are.equal(3, prepared)
+		-- The next source resets the environment, so nothing may read it later.
+		assert.are.equal(14, shared)
+	end)
+
+	it("starts every source without anything the previous one left behind", function()
+		pasteSourceSkills()
+		local calcs = build.calcsTab.calcs
+		local perform, clean, dirty = calcs.perform, 0, { }
+		calcs.perform = function(env, ...)
+			local tables = {
+				skills = env.auxSkillList, flasks = env.flasks, player = env.player, weapon = env.player.weaponData1,
+				conditions = env.modDB.conditions, multipliers = env.modDB.multipliers, mods = env.modDB.mods,
+				enemyConditions = env.enemyDB.conditions, enemyMultipliers = env.enemyDB.multipliers, enemyMods = env.enemyDB.mods,
+			}
+			for name, tbl in pairs(tables) do
+				clean = clean + 1
+				dirty[name] = dirty[name] or tbl.TestLeftover
+			end
+			local result = perform(env, ...)
+			for _, tbl in pairs(tables) do
+				tbl.TestLeftover = { }
+			end
+			return result
+		end
+		local ok, _, prepared = pcall(calculateSources)
+		calcs.perform = perform
+		assert.is_true(ok)
+		assert.are.equal(3, prepared)
+		assert.is_true(clean >= 140)
+		assert.are.same({ }, dirty)
+	end)
+
+	it("starts every source with a clean Energy Blade weapon", function()
+		newBuild()
+		build.itemsTab:CreateDisplayItemFromRaw("Rarity: NORMAL\nCorsair Sword")
+		build.itemsTab:AddDisplayItem()
+		-- Rallying Cry gives zombies weapon damage before a calculation updates the weapon.
+		-- Cleave and Heavy Strike change the Energy Blade damage in different ways.
+		for _, gems in ipairs({ "Energy Blade", "Rallying Cry", "Heavy Strike", "Cleave", "Raise Zombie" }) do
+			build.skillsTab:PasteSocketGroup(gems .. " 20/0  1")
+		end
+		build.configTab.input.customMods = "+2000 to maximum Energy Shield"
+		build.configTab:BuildModList()
+		runCallback("OnFrame")
+		local expected = withFreshSources(calculateSources)
+		local actual = calculateSources()
+		assert.is_true(expected[5].Minion.TotalDPS > 0)
+		for index, output in ipairs(expected) do
+			assert.are.same(output, actual[index])
+		end
+	end)
+
+	it("only keeps the state of a source when a report has several", function()
+		newBuild()
+		for _, gems in ipairs({ "Arc", "Fireball" }) do
+			build.skillsTab:PasteSocketGroup(gems .. " 20/0  1")
+		end
+		runCallback("OnFrame")
+		local calcs = build.calcsTab.calcs
+		local init, prepared, cache = calcs.initEnv, 0, { }
+		local node = { id = -1, type = "Notable", name = "Test Notable", modList = calcs.createModList() }
+		-- Returns how many environments the given number of sources needed.
+		local function calculate(count)
+			local env = init(build, "CALCULATOR", { addNodes = { [node] = true } }, { skipBaseSnapshot = true, reportCache = cache })
+			prepared = 0
+			for index = 1, count do
+				local skill = env.player.activeSkillList[(index - 1) % 2 + 1]
+				calcs.buildActiveSkill(env, "CALCULATOR", skill, cacheSkillUUID(skill, env))
+			end
+			return prepared
+		end
+		calcs.initEnv = function(...)
+			prepared = prepared + 1
+			return init(...)
+		end
+		local ok, err = pcall(function()
+			assert.are.equal(1, calculate(1))
+			assert.is_nil(cache.severalSources)
+			assert.are.equal(2, calculate(3))
+			assert.is_true(cache.severalSources)
+			assert.are.equal(1, calculate(3))
+		end)
+		calcs.initEnv = init
+		assert(ok, err)
+	end)
+
+	it("prepares every source separately while it records what a calculation reads", function()
+		pasteSourceSkills()
+		local observer = build.calcsTab.calcs.newQueryObserver()
+		local results, prepared = calculateSources(observer)
+		assert.is_true(prepared >= #results)
+	end)
+
+	it("does not let Reflection copy a source from a shared environment", function()
+		newBuild()
+		build.itemsTab:CreateDisplayItemFromRaw("Rarity: UNIQUE\nFoulborn Kitava's Thirst\nZealot Helmet\nImplicits: 0\n50% chance to Trigger Socketed Spells when you Spend at least 200 Life on an Upfront Cost to Use or Trigger a Skill, with a 0.1 second Cooldown")
+		build.itemsTab:AddDisplayItem()
+		build.itemsTab:CreateDisplayItemFromRaw("Rarity: UNIQUE\nThe Saviour\nLegion Sword\nImplicits: 0\nTriggers Level 20 Reflection when Equipped")
+		build.itemsTab:AddDisplayItem()
+		-- Only true in the environment of Heavy Strike. The spell after it would reset that.
+		build.configTab.input.customMods = "3000% increased Cost of Skills\nSkills Cost Life instead of Mana\n100% increased Damage if you've Attacked Recently"
+		build.configTab:BuildModList()
+		for _, group in ipairs({ "Slot: Helmet\nArc", "Slot: Gloves\nIce Nova", "Slot: Body Armour\nHeavy Strike", "Slot: Boots\nFireball" }) do
+			build.skillsTab:PasteSocketGroup(group .. " 20/0  1\n")
+		end
+		runCallback("OnFrame")
+		for _, group in ipairs(build.skillsTab.socketGroupList) do
+			group.includeInFullDPS = group.slot == "Helmet" or group.gemList[1].skillId == "UniqueMirageWarriors"
+		end
+		build.buildFlag = true
+		runCallback("OnFrame")
+		local ordinary, base = build.calcsTab.calcs.getMiscCalculator(build)
+		local override = { repSlotName = "Ring 1", repItem = new("Item"):Item("Rarity: RARE\nAttack Ring\nIron Ring\nImplicits: 0\nAdds 1000 to 1000 Physical Damage to Attacks") }
+		local function calculate()
+			wipeGlobalCache()
+			return ordinary(override, true).SkillDPS
+		end
+		local expected = withFreshSources(calculate)
+		assert.is_true(#expected >= 2)
+		assert.are_not.same(base.SkillDPS, expected)
+		assert.are.same(expected, calculate())
+	end)
+
+	it("rounds more modifiers of a trigger source the same after a rejected one", function()
+		newBuild()
+		build.itemsTab:CreateDisplayItemFromRaw("Rarity: UNIQUE\nKitava's Thirst\nZealot Helmet\nImplicits: 0\n50% chance to Trigger Socketed Spells when you Spend at least 100 Mana on an Upfront Cost to Use or Trigger a Skill, with a 0.1 second Cooldown")
+		build.itemsTab:AddDisplayItem()
+		for slot, raw in pairs({
+			["Weapon 1"] = "Main Sword\nRusted Sword\nImplicits: 0\nAdds 500 to 500 Physical Damage",
+			["Weapon 2"] = "Off Sword\nRusted Sword\nImplicits: 0\nAdds 500 to 500 Physical Damage",
+			["Ring 1"] = "Speed Ring\nIron Ring\nImplicits: 0\n37% more Attack Speed",
+		}) do
+			local item = new("Item"):Item("Rarity: RARE\n" .. raw)
+			build.itemsTab:AddItem(item, true)
+			build.itemsTab.slots[slot]:SetSelItemId(item.id)
+		end
+		-- Dual wielding, this modifier and the ring round differently in one or two stores.
+		build.configTab.input.customMods = "2000% increased Cost of Skills\n+5000 to maximum Mana\n39% more Attack Speed"
+		build.configTab:BuildModList()
+		-- Clarity does not cost enough and is rejected before Double Strike.
+		for _, group in ipairs({ "Slot: Helmet\nArc 20", "Slot: Gloves\nClarity 1", "Slot: Body Armour\nDouble Strike 20" }) do
+			build.skillsTab:PasteSocketGroup(group .. "/0  1\n")
+		end
+		build.skillsTab.socketGroupList[1].includeInFullDPS = true
+		build.mainSocketGroup = 1
+		build.buildFlag = true
+		runCallback("OnFrame")
+		local ordinary = build.calcsTab.calcs.getMiscCalculator(build)
+		local function calculate()
+			wipeGlobalCache()
+			local output = ordinary({ }, true)
+			return { output.EffectiveSourceRate, output.FullDPS }
+		end
+		local expected = withFreshSources(calculate)
+		assert.is_true(expected[1] > 0)
+		assert.are.same(expected, calculate())
+	end)
 end)

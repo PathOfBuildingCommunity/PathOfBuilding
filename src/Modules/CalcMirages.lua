@@ -31,7 +31,7 @@ local function getMirageSource(env, skill)
 		return source
 	end
 	if env.mode == "CALCULATOR" or not GlobalCache.cachedData[env.mode][uuid] then
-		calcs.buildActiveSkill(env, env.mode, skill, uuid)
+		calcs.buildActiveSkill(env, env.mode, skill, uuid, nil, nil, true)
 	end
 	source = GlobalCache.cachedData[env.mode][uuid]
 	if cache then
