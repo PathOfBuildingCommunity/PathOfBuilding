@@ -15,7 +15,8 @@ ConExecute("set vid_resizable 3")
 ---@diagnostic disable-next-line: lowercase-global
 launch = { }
 SetMainObject(launch)
-jit.opt.start('maxtrace=4000','maxmcode=8192')
+-- LuaJIT drops all compiled code when it reaches a limit. A Node Power report on a large build needs more than 4000 traces.
+jit.opt.start('maxtrace=16000','maxmcode=65536')
 collectgarbage("setpause", 400)
 
 function GetVirtualScreenSize()
