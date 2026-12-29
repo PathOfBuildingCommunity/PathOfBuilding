@@ -1,6 +1,6 @@
 # Changelog
 
-## [v2.69.1](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/v2.69.1) (2026/12/06)
+## [v2.69.1](https://github.com/PathOfBuildingCommunity/PathOfBuilding/tree/v2.69.1) (2026/12/06)
 
 [Full Changelog](https://github.com/PathOfBuildingCommunity/PathOfBuilding/compare/v2.69.0...v2.69.1)
 
@@ -11,7 +11,7 @@
 - Fix crash from an Impossible Escape mod on a jewel without a radius [\#10639](https://github.com/PathOfBuildingCommunity/PathOfBuilding/pull/10639) ([zubSero](https://github.com/zubSero))
 
 
-## [v2.69.0](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/v2.69.0) (2026/11/24)
+## [v2.69.0](https://github.com/PathOfBuildingCommunity/PathOfBuilding/tree/v2.69.0) (2026/11/24)
 
 [Full Changelog](https://github.com/PathOfBuildingCommunity/PathOfBuilding/compare/v2.68.1...v2.69.0)
 
@@ -54,7 +54,7 @@
 - Fix item granted skills permanently modifying skill data [\#10528](https://github.com/PathOfBuildingCommunity/PathOfBuilding/pull/10528) ([vaisest](https://github.com/vaisest))
 
 
-## [v2.68.1](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/v2.68.1) (2026/11/17)
+## [v2.68.1](https://github.com/PathOfBuildingCommunity/PathOfBuilding/tree/v2.68.1) (2026/11/17)
 
 [Full Changelog](https://github.com/PathOfBuildingCommunity/PathOfBuilding/compare/v2.68.0...v2.68.1)
 
@@ -65,7 +65,7 @@
 
 
 
-## [v2.68.0](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/v2.68.0) (2026/11/17)
+## [v2.68.0](https://github.com/PathOfBuildingCommunity/PathOfBuilding/tree/v2.68.0) (2026/11/17)
 
 [Full Changelog](https://github.com/PathOfBuildingCommunity/PathOfBuilding/compare/v2.67.2...v2.68.0)
 
@@ -191,7 +191,7 @@
 - Speed up Full DPS comparisons by caching trigger source calculations (Kitava’s Thirst) [\#10386](https://github.com/PathOfBuildingCommunity/PathOfBuilding/pull/10386) ([AdamZ-8113](https://github.com/AdamZ-8113))
 
 
-## [v2.67.2](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/v2.67.2) (2026/08/07)
+## [v2.67.2](https://github.com/PathOfBuildingCommunity/PathOfBuilding/tree/v2.67.2) (2026/08/07)
 
 [Full Changelog](https://github.com/PathOfBuildingCommunity/PathOfBuilding/compare/v2.67.1...v2.67.2)
 
@@ -206,7 +206,7 @@
 
 
 
-## [v2.67.1](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/v2.67.1) (2026/08/06)
+## [v2.67.1](https://github.com/PathOfBuildingCommunity/PathOfBuilding/tree/v2.67.1) (2026/08/06)
 
 [Full Changelog](https://github.com/PathOfBuildingCommunity/PathOfBuilding/compare/v2.67.0...v2.67.1)
 
@@ -230,7 +230,7 @@
 
 
 
-## [v2.67.0](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/v2.67.0) (2026/08/05)
+## [v2.67.0](https://github.com/PathOfBuildingCommunity/PathOfBuilding/tree/v2.67.0) (2026/08/05)
 
 [Full Changelog](https://github.com/PathOfBuildingCommunity/PathOfBuilding/compare/v2.66.2...v2.67.0)
 
@@ -297,7 +297,7 @@
 - Fix missing Catarina veiled mods on Cane of Kulemak variants [\#10033](https://github.com/PathOfBuildingCommunity/PathOfBuilding/pull/10033) ([Maven35](https://github.com/Maven35))
 
 
-## [v2.66.2](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/v2.66.2) (2026/07/25)
+## [v2.66.2](https://github.com/PathOfBuildingCommunity/PathOfBuilding/tree/v2.66.2) (2026/07/25)
 
 [Full Changelog](https://github.com/PathOfBuildingCommunity/PathOfBuilding/compare/v2.66.1...v2.66.2)
 
@@ -310,7 +310,7 @@
 
 
 
-## [v2.66.1](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/v2.66.1) (2026/07/25)
+## [v2.66.1](https://github.com/PathOfBuildingCommunity/PathOfBuilding/tree/v2.66.1) (2026/07/25)
 
 [Full Changelog](https://github.com/PathOfBuildingCommunity/PathOfBuilding/compare/v2.66.0...v2.66.1)
 
@@ -321,7 +321,7 @@
 
 
 
-## [v2.66.0](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/v2.66.0) (2026/07/25)
+## [v2.66.0](https://github.com/PathOfBuildingCommunity/PathOfBuilding/tree/v2.66.0) (2026/07/25)
 
 [Full Changelog](https://github.com/PathOfBuildingCommunity/PathOfBuilding/compare/v2.65.0...v2.66.0)
 
@@ -410,7 +410,7 @@
 - Fix mods that were "Not Supported"  in mastery losing position when assigning masteries [\#9893](https://github.com/PathOfBuildingCommunity/PathOfBuilding/pull/9893) ([soratidus999](https://github.com/soratidus999))
 
 
-## [v2.65.0](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/v2.65.0) (2026/04/20)
+## [v2.65.0](https://github.com/PathOfBuildingCommunity/PathOfBuilding/tree/v2.65.0) (2026/04/20)
 
 [Full Changelog](https://github.com/PathOfBuildingCommunity/PathOfBuilding/compare/v2.64.0...v2.65.0)
 
@@ -432,7 +432,7 @@
 
 
 
-## [v2.64.0](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/v2.64.0) (2026/04/18)
+## [v2.64.0](https://github.com/PathOfBuildingCommunity/PathOfBuilding/tree/v2.64.0) (2026/04/18)
 
 [Full Changelog](https://github.com/PathOfBuildingCommunity/PathOfBuilding/compare/v2.63.0...v2.64.0)
 
@@ -511,7 +511,7 @@
 - Fix URL spoofing issue with imported URLs [\#9754](https://github.com/PathOfBuildingCommunity/PathOfBuilding/pull/9754) ([Wires77](https://github.com/Wires77))
 
 
-## [v2.63.0](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/v2.63.0) (2026/03/15)
+## [v2.63.0](https://github.com/PathOfBuildingCommunity/PathOfBuilding/tree/v2.63.0) (2026/03/15)
 
 [Full Changelog](https://github.com/PathOfBuildingCommunity/PathOfBuilding/compare/v2.62.0...v2.63.0)
 
@@ -557,7 +557,7 @@
 - Fix Acceleration Shrine config tooltip [\#9583](https://github.com/PathOfBuildingCommunity/PathOfBuilding/pull/9583) ([Peechey](https://github.com/Peechey))
 
 
-## [v2.62.0](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/v2.62.0) (2026/03/09)
+## [v2.62.0](https://github.com/PathOfBuildingCommunity/PathOfBuilding/tree/v2.62.0) (2026/03/09)
 
 [Full Changelog](https://github.com/PathOfBuildingCommunity/PathOfBuilding/compare/v2.61.0...v2.62.0)
 
@@ -572,7 +572,7 @@
 
 
 
-## [v2.61.0](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/v2.61.0) (2026/03/09)
+## [v2.61.0](https://github.com/PathOfBuildingCommunity/PathOfBuilding/tree/v2.61.0) (2026/03/09)
 
 [Full Changelog](https://github.com/PathOfBuildingCommunity/PathOfBuilding/compare/v2.60.0...v2.61.0)
 
@@ -633,7 +633,7 @@
 - Update The Queen's Hunger to show new veiled mods [\#9455](https://github.com/PathOfBuildingCommunity/PathOfBuilding/pull/9455) ([michelrtm](https://github.com/michelrtm))
 
 
-## [v2.60.0](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/v2.60.0) (2026/01/28)
+## [v2.60.0](https://github.com/PathOfBuildingCommunity/PathOfBuilding/tree/v2.60.0) (2026/01/28)
 
 [Full Changelog](https://github.com/PathOfBuildingCommunity/PathOfBuilding/compare/v2.59.1...v2.60.0)
 
@@ -661,7 +661,7 @@
 - Fix Sirus Meteor and Maven Memory game damage values [\#9372](https://github.com/PathOfBuildingCommunity/PathOfBuilding/pull/9372) ([LocalIdentity](https://github.com/LocalIdentity))
 
 
-## [v2.59.2](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/v2.59.2) (2025/11/23)
+## [v2.59.2](https://github.com/PathOfBuildingCommunity/PathOfBuilding/tree/v2.59.2) (2025/11/23)
 
 [Full Changelog](https://github.com/PathOfBuildingCommunity/PathOfBuilding/compare/v2.59.1...v2.59.2)
 
@@ -674,7 +674,7 @@
 
 
 
-## [v2.59.1](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/v2.59.1) (2025/11/22)
+## [v2.59.1](https://github.com/PathOfBuildingCommunity/PathOfBuilding/tree/v2.59.1) (2025/11/22)
 
 [Full Changelog](https://github.com/PathOfBuildingCommunity/PathOfBuilding/compare/v2.59.0...v2.59.1)
 
@@ -685,7 +685,7 @@
 
 
 
-## [v2.59.0](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/v2.59.0) (2025/11/22)
+## [v2.59.0](https://github.com/PathOfBuildingCommunity/PathOfBuilding/tree/v2.59.0) (2025/11/22)
 
 [Full Changelog](https://github.com/PathOfBuildingCommunity/PathOfBuilding/compare/v2.58.1...v2.59.0)
 
@@ -752,7 +752,7 @@
 - Fix Cyclone of Tumult base Area value value [\#9245](https://github.com/PathOfBuildingCommunity/PathOfBuilding/pull/9245) ([LocalIdentity](https://github.com/LocalIdentity))
 
 
-## [v2.58.1](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/v2.58.1) (2025/11/05)
+## [v2.58.1](https://github.com/PathOfBuildingCommunity/PathOfBuilding/tree/v2.58.1) (2025/11/05)
 
 [Full Changelog](https://github.com/PathOfBuildingCommunity/PathOfBuilding/compare/v2.58.0...v2.58.1)
 
@@ -773,7 +773,7 @@
 
 
 
-## [v2.58.0](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/v2.58.0) (2025/11/03)
+## [v2.58.0](https://github.com/PathOfBuildingCommunity/PathOfBuilding/tree/v2.58.0) (2025/11/03)
 
 [Full Changelog](https://github.com/PathOfBuildingCommunity/PathOfBuilding/compare/v2.57.0...v2.58.0)
 
@@ -806,7 +806,7 @@
 ### Other changes
 - Fix broken header images on Linux [\#9092](https://github.com/PathOfBuildingCommunity/PathOfBuilding/pull/9092) ([ZereoX](https://github.com/ZereoX))
 
-## [v2.57.0](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/v2.57.0) (2025/10/30)
+## [v2.57.0](https://github.com/PathOfBuildingCommunity/PathOfBuilding/tree/v2.57.0) (2025/10/30)
 
 [Full Changelog](https://github.com/PathOfBuildingCommunity/PathOfBuilding/compare/v2.56.0...v2.57.0)
 
