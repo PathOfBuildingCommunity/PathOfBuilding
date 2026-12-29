@@ -155,6 +155,8 @@ return {
 	{ var = "detonateDeadCorpseLife", type = "count", label = "Enemy Corpse ^xE05030Life:", ifSkillData = "explodeCorpse", tooltip = "Sets the maximum ^xE05030life ^7of the target corpse for Detonate Dead and similar skills.\nFor reference, a level 70 monster has "..data.monsterLifeTable[70].." base ^xE05030life^7, and a level 80 monster has "..data.monsterLifeTable[80]..".", apply = function(val, modList, enemyModList)
 		modList:NewMod("SkillData", "LIST", { key = "corpseLife", value = val }, "Config")
 	end },
+	{ var = "useUnearthCorpseLife", type = "check", label = "Use Unearth Corpse Life?", ifSkillData = "explodeCorpse",
+		tooltip = "Use the maximum life of corpses created by Unearth for corpse explosions.\nIf several Unearth skills are enabled, use the highest value. If none are enabled, use Enemy Corpse Life." },
 	{ var = "conditionStationary", type = "count", label = "Time spent stationary", ifCond = "Stationary",
 		tooltip = "Applies mods that use `while stationary` and `per / every second while stationary`",
 		apply = function(val, modList, enemyModList)

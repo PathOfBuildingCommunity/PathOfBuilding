@@ -38,6 +38,17 @@ function calcLib.val(modStore, name, cfg)
 	end
 end
 
+function calcLib.projectileCount(skillModList, skillCfg)
+	if skillModList:Flag(skillCfg, "NoAdditionalProjectiles") or skillModList:Flag(skillCfg, "SingleProjectile") then
+		return 1
+	end
+	local projMin = skillModList:Sum("BASE", skillCfg, "ProjectileCountMinimum")
+	local projMax = skillModList:Override(skillCfg, "ProjectileCountMaximum") or math.huge
+	local projBase = skillModList:Sum("BASE", skillCfg, "ProjectileCount")
+	local projMore = skillModList:More(skillCfg, "ProjectileCount")
+	return m_max(m_min(m_floor(projBase * projMore), projMax), projMin)
+end
+
 -- Validate the level of the given gem
 function calcLib.validateGemLevel(gemInstance)
 	local grantedEffect = gemInstance.grantedEffect or gemInstance.gemData.grantedEffect
