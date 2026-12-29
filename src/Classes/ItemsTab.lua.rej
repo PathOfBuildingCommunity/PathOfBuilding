@@ -1,0 +1,10 @@
+diff a/src/Classes/ItemsTab.lua b/src/Classes/ItemsTab.lua	(rejected hunks)
+@@ -4127,7 +4127,7 @@ function ItemsTabClass:AddItemTooltip(tooltip, item, slot, dbMode, maxWidth)
+ 			tooltip:AddSeparator(10)
+ 		end
+ 		if item.mirrored then
+-			tooltip:AddLine(fontSizeBig, colorCodes.NEGATIVE.."Mirrored", "FONTIN SC")
++			tooltip:AddLine(fontSizeBig, colorCodes.MAGIC.."Mirrored", "FONTIN SC")
+ 		end
+ 		if item.sanctified then
+ 			tooltip:AddLine(fontSizeBig, colorCodes.FRACTURED.."Sanctified", "FONTIN SC")
