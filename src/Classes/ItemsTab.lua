@@ -1409,7 +1409,6 @@ function ItemsTabClass:Load(xml, dbFileName)
 	if xml.attrib.showStatDifferences then
 		self.showStatDifferences = xml.attrib.showStatDifferences == "true"
 	end
-	self:ResetUndo()
 end
 
 function ItemsTabClass:Save(xml)
@@ -4243,7 +4242,8 @@ function ItemsTabClass:FormatItemSource(text)
 			   :gsub("prophecy{([^}]+)}",colorCodes.PROPHECY.."%1"..colorCodes.SOURCE)
 end
 
-local function itemChangesPassiveTree(item)
+-- Cluster Jewels use the separate comparison path that rebuilds cluster subgraphs.
+function ItemsTabClass:ItemNeedsMainTreeComparisonSpec(item)
 	return not not (item and item.type == "Jewel" and item.jewelData
 		and (item.jewelData.conqueredBy or item.jewelRadiusIndex
 			and (item.jewelData.intuitiveLeapLike or item.jewelData.impossibleEscapeKeystone)))
@@ -4272,7 +4272,7 @@ local sharedSpecKeysForJewelComparison = {
 	curSecondaryAscendClassName = true,
 }
 
-local function cloneSpecForJewelComparison(spec)
+local function cloneSpecForJewelComparison(spec, includeClusterSubgraphs)
 	local specCopy = setmetatable({ }, getmetatable(spec))
 	-- Share only immutable/scalar spec state. Tables that BuildAllDependsAndPaths
 	-- may mutate must be owned by the comparison spec.
@@ -4321,35 +4321,68 @@ local function cloneSpecForJewelComparison(spec)
 	specCopy.allocSubgraphNodes = { }
 	specCopy.allocExtendedNodes = { }
 	specCopy.subGraphs = { }
+	if includeClusterSubgraphs then
+		local function copyNodeList(nodes)
+			local nodeCopies = { }
+			for _, node in ipairs(nodes) do
+				local nodeCopy = specCopy.nodes[node.id]
+				if nodeCopy then
+					t_insert(nodeCopies, nodeCopy)
+				end
+			end
+			return nodeCopies
+		end
+		for id, subGraph in pairs(spec.subGraphs) do
+			specCopy.subGraphs[id] = {
+				nodes = copyNodeList(subGraph.nodes),
+				parentSocket = specCopy.nodes[subGraph.parentSocket.id],
+				-- Cluster subgraphs have one entrance; Putrid Seed subgraphs have several.
+				entranceNodes = copyNodeList(subGraph.entranceNodes or { subGraph.entranceNode }),
+			}
+		end
+	end
 
 	return specCopy
 end
 
----@param itemsTab ItemsTab
 ---@param compareSlot ItemSlotControl
 ---@param replacementItem Item
-local function buildSpecForJewelComparison(itemsTab, compareSlot, replacementItem)
+---@param allocateSocket? boolean
+---@param rebuildClusterJewelGraphs? boolean
+function ItemsTabClass:BuildSpecForJewelComparison(compareSlot, replacementItem, allocateSocket, rebuildClusterJewelGraphs)
 	local tempItemId
-	local spec = cloneSpecForJewelComparison(itemsTab.build.spec)
+	local spec = cloneSpecForJewelComparison(self.build.spec, rebuildClusterJewelGraphs)
 	if replacementItem then
-		if replacementItem.id and itemsTab.items[replacementItem.id] == replacementItem then
+		if replacementItem.id and self.items[replacementItem.id] == replacementItem then
 			spec.jewels[compareSlot.nodeId] = replacementItem.id
 		else
 			tempItemId = -1
-			while itemsTab.items[tempItemId] do
+			while self.items[tempItemId] do
 				tempItemId = tempItemId - 1
 			end
-			itemsTab.items[tempItemId] = replacementItem
+			self.items[tempItemId] = replacementItem
 			spec.jewels[compareSlot.nodeId] = tempItemId
 		end
 	else
 		spec.jewels[compareSlot.nodeId] = nil
 	end
+	if allocateSocket then
+		local socketNode = spec.nodes[compareSlot.nodeId]
+		if socketNode then
+			socketNode.alloc = true
+			spec.allocNodes[compareSlot.nodeId] = socketNode
+		end
+	end
+
 	local ok, err = xpcall(function()
-		spec:BuildAllDependsAndPaths()
+		if rebuildClusterJewelGraphs then
+			spec:BuildClusterJewelGraphs()
+		else
+			spec:BuildAllDependsAndPaths()
+		end
 	end, debug.traceback)
 	if tempItemId then
-		itemsTab.items[tempItemId] = nil
+		self.items[tempItemId] = nil
 	end
 	if not ok then
 		error(err, 0)
@@ -5113,8 +5146,11 @@ function ItemsTabClass:AddItemStatDifferences(tooltip, item, base, slot)
 		local function getReplacedItemAndOutput(compareSlot)
 			local selItem = self.items[compareSlot.selItemId]
 			local override = { repSlotName = compareSlot.slotName, repItem = item ~= selItem and item or nil }
-			if compareSlot.nodeId and (itemChangesPassiveTree(selItem) or itemChangesPassiveTree(item)) then
-				override.spec = buildSpecForJewelComparison(self, compareSlot, override.repItem)
+			if compareSlot.nodeId and (
+				self:ItemNeedsMainTreeComparisonSpec(selItem)
+				or self:ItemNeedsMainTreeComparisonSpec(item)
+			) then
+				override.spec = self:BuildSpecForJewelComparison(compareSlot, override.repItem)
 			end
 			local output = calcFunc(override)
 			return selItem, output
@@ -5221,7 +5257,14 @@ function ItemsTabClass:CreateUndoState()
 	state.itemOrderList = copyTable(self.itemOrderList)
 	state.slotSelItemId = { }
 	for slotName, slot in pairs(self.slots) do
-		state.slotSelItemId[slotName] = slot.selItemId
+		-- Jewel socket slots only mirror the active tree, specJewels holds the sockets of every tree
+		if not slot.nodeId then
+			state.slotSelItemId[slotName] = slot.selItemId
+		end
+	end
+	state.specJewels = { }
+	for _, spec in ipairs(self.build.treeTab.specList) do
+		state.specJewels[spec] = copyTable(spec.jewels)
 	end
 	state.itemSets = copyTableSafe(self.itemSets)
 	state.itemSetOrderList = copyTable(self.itemSetOrderList)
@@ -5236,6 +5279,21 @@ function ItemsTabClass:RestoreUndoState(state)
 	end
 	for slotName, selItemId in pairs(state.slotSelItemId) do
 		self.slots[slotName]:SetSelItemId(selItemId)
+	end
+	-- Each tree gets its whole socket table back, without removed items, before it is rebuilt, so no rebuild
+	-- sees a socket holding a removed item. A tree created, copied or converted after this state keeps its
+	-- sockets, minus the items this state does not have.
+	for _, spec in ipairs(self.build.treeTab.specList) do
+		local jewels = copyTable(state.specJewels[spec] or spec.jewels)
+		for nodeId, itemId in pairs(jewels) do
+			if not self.items[itemId] then
+				jewels[nodeId] = 0
+			end
+		end
+		if not (tableDeepEquals(jewels, spec.jewels) and tableDeepEquals(spec.jewels, jewels)) then
+			spec.jewels = jewels
+			spec:BuildClusterJewelGraphs()
+		end
 	end
 	self.itemSets = state.itemSets
 	wipeTable(self.itemSetOrderList)
