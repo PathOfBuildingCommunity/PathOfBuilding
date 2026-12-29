@@ -177,6 +177,8 @@ local function initReportEnv(build, override, options, specEnv, prepared)
 	local function reuse()
 		local env = prepared.env
 		restoreCalculationState(prepared.saved)
+		-- Only preparing the skills finds Energy Blade.
+		override.conditions = prepared.conditions
 		env.override = override
 		env.reportCache = specEnv.reportCache
 		return calcs.initEnv(build, "CALCULATOR", override, {
@@ -193,7 +195,7 @@ local function initReportEnv(build, override, options, specEnv, prepared)
 	-- Energy Blade. Those would be missing when the skills are kept.
 	local same = specEnv.cachedPlayerDB or specEnv.base
 	if same then
-		prepared.env, prepared.saved = env, saveCalculationState(env)
+		prepared.env, prepared.saved, prepared.conditions = env, saveCalculationState(env), override.conditions
 		local expected = describeModifiers(env)
 		local actual = describeModifiers((reuse()))
 		for name, value in pairs(expected) do

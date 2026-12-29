@@ -1389,6 +1389,23 @@ describe("Full DPS passive comparisons", function()
 		assert.is_true(reused >= 3)
 	end)
 
+	it("stays affected by Energy Blade for every passive", function()
+		newBuild()
+		build.itemsTab:CreateDisplayItemFromRaw("Rarity: NORMAL\nCorsair Sword")
+		build.itemsTab:AddDisplayItem()
+		build.skillsTab:PasteSocketGroup("Fireball 20/0  1")
+		build.skillsTab:PasteSocketGroup("Energy Blade 20/0  1")
+		build.skillsTab.socketGroupList[1].includeInFullDPS = true
+		build.configTab.input.customMods = "1% increased Damage per 10 Strength"
+		build.configTab:BuildModList()
+		-- Attributes are calculated before the buff itself applies.
+		build.configTab.modList:NewMod("Str", "BASE", 500, "Test", { type = "Condition", var = "AffectedByEnergyBlade" })
+		build.buildFlag = true
+		runCallback("OnFrame")
+		assert.is_true(build.calcsTab.mainOutput.Str > 500)
+		assert.are.same({ true, true }, (assertSetupReuse({ "30% increased Damage", "50% increased Cast Speed" })))
+	end)
+
 	it("rounds more modifiers from the build and the passive separately", function()
 		newBuild()
 		build.skillsTab:PasteSocketGroup("Fireball 20/0  1")
