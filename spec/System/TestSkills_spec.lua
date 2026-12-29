@@ -953,6 +953,52 @@ describe("TestSkills", function()
 		end
 	end)
 
+	it("keeps Fleshrend selectable in imported Pact of Ghorr builds", function()
+		-- Pact of Ghorr grants Fleshrend through Hunger of Ghorr.
+		-- https://poedb.tw/us/Pact_of_Ghorr
+		local xml = [[
+<PathOfBuilding>
+	<Build targetVersion="3_0" mainSocketGroup="1" />
+	<Skills activeSkillSet="1">
+		<SkillSet id="1">
+			<Skill enabled="true" mainActiveSkill="2" mainActiveSkillCalcs="2">
+				<Gem gemId="Metadata/Items/Gems/SkillGemPactOfGhorr" variantId="PactOfGhorr" level="20" quality="0" %s />
+			</Skill>
+		</SkillSet>
+	</Skills>
+	<Config>
+		<Input name="fleshrendStacks" number="3" />
+	</Config>
+</PathOfBuilding>
+]]
+		for _, attribute in ipairs({ "", 'enableGlobal2="nil"', 'enableGlobal2="false"' }) do
+			loadBuildFromXML(xml:format(attribute), "Pact of Ghorr import")
+			local group = build.skillsTab.socketGroupList[1]
+			assert.are.equal(2, #group.displaySkillList)
+			assert.are.equal("Fleshrend", group.displaySkillListCalcs[2].activeEffect.grantedEffect.name)
+			assert.are.equal("Fleshrend", build.calcsTab.mainEnv.player.mainSkill.activeEffect.grantedEffect.name)
+			assert.is_true(build.calcsTab.mainOutput.TotalDotDPS > 0)
+			assert.are.equal(75, build.calcsTab.mainEnv.enemyDB:Sum("INC", nil, "DamageTakenOverTime"))
+		end
+	end)
+
+	it("keeps the secondary skill toggle for Vaal gems", function()
+		build.skillsTab:PasteSocketGroup("Vaal Haste 20/0  1")
+		local group = build.skillsTab.socketGroupList[1]
+		local gem = group.gemList[1]
+		gem.enableGlobal2 = false
+		build.buildFlag = true
+		runCallback("OnFrame")
+		assert.are.equal(1, #group.displaySkillList)
+		assert.are.equal("Vaal Haste", group.displaySkillList[1].activeEffect.grantedEffect.name)
+
+		gem.enableGlobal2 = true
+		build.buildFlag = true
+		runCallback("OnFrame")
+		assert.are.equal(2, #group.displaySkillList)
+		assert.are.equal("Haste", group.displaySkillList[2].activeEffect.grantedEffect.name)
+	end)
+
 	it("applies Fleshrend stacks from Pact of Ghorr as increased damage over time taken", function()
 		build.skillsTab:PasteSocketGroup("Creeping Frost 20/0  1\nPact of Ghorr 1/0  1")
 		runCallback("OnFrame")
