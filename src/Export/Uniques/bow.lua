@@ -33,7 +33,7 @@ Implicits: 1
 The Bane of Hope
 Maraketh Bow
 League: Mirage
-Source: No longer obtainable
+Source: Drops from Mirage encounters
 Implicits: 1
 MovementVelocityMarakethBowImplicit2
 LocalIncreasedPhysicalDamagePercentUnique__58
@@ -193,7 +193,7 @@ ManaRegenerationUniqueBow11
 The Flame of Hope
 Maraketh Bow
 League: Mirage
-Source: No longer obtainable
+Source: Drops from Astral monsters or unique{Ridan, Afarud Commander} in a Mirage
 Implicits: 1
 MovementVelocityMarakethBowImplicit2
 FireDamagePercentUnique__15

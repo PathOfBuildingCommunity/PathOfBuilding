@@ -75,7 +75,7 @@ MaximumGolemsUnique__1
 The Desecrated Chalice
 Coronal Maul
 League: Mirage
-Source: No longer obtainable
+Source: Drops from Mirage encounters
 Implicits: 1
 AreaOfEffectImplicitMarakethTwoHandMace2
 LocalIncreasedPhysicalDamagePercentUnique__57
@@ -245,7 +245,7 @@ CountAsBlockingAttackFromShieldAttackFirstTargetUnique__1
 The Sacred Chalice
 Coronal Maul
 League: Mirage
-Source: No longer obtainable
+Source: Drops from Astral monsters or unique{Ridan, Afarud Commander} in a Mirage
 Implicits: 1
 AreaOfEffectImplicitMarakethTwoHandMace2
 LocalIncreasedPhysicalDamagePercentUnique__56
@@ -553,7 +553,7 @@ Implicits: 2
 The Sands of Time
 Tyrant's Sekhem
 League: Mirage
-Source: No longer obtainable
+Source: Drops from unique{Saresh, of the Weeping Black}
 Implicits: 1
 ElementalDamagePercentImplicitSceptreNew17
 SandMirageOnCastUnique__1

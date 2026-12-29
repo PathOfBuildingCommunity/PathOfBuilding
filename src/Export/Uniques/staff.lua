@@ -149,7 +149,7 @@ ReflectFireDamageOnBlockUnique__1___
 The Broken Elegy
 Foul Staff
 League: Mirage
-Source: No longer obtainable
+Source: Drops from unique{Saresh, of the Weeping Black}
 Implicits: 1
 StaffBlockPercentImplicitStaff2
 CeaselessFleshGrantedSkillUnique__1
