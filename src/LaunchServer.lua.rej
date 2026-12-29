@@ -1,0 +1,29 @@
+diff a/src/LaunchServer.lua b/src/LaunchServer.lua	(rejected hunks)
+@@ -158,12 +158,25 @@ function handleConnection(client, attempt)
+ 			]] .. commonResponseEnd
+ 			code = queryParams["code"]
+ 			state = queryParams["state"]
+-		else
++		elseif queryParams["error"] ~= nil then
++			local errorText = queryParams["error"]
++			if queryParams["error_description"] ~= nil then
++				errorText = errorText .. ": " .. queryParams["error_description"]
++			end
+ 			response = commonResponse .. [[
+ 			<h1>PoB 2 - Authentication Failed</h1>
+ 			<p>❌ Authentication failed. Please try again.</p>
+-			<code>]] .. queryParams["error"] .. ": " .. queryParams["error_description"] .. [[</code>
++			<code>]] .. errorText .. [[</code>
+ 			]] .. commonResponseEnd
++		else
++			ConPrintf(
++				"Attempt %d to handle incoming connection received a request without an OAuth code or error: %s",
++				attempt,
++				path
++			)
++			client:send("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n")
++
++			return true
+ 		end
+ 
+ 		shouldRetry = false
