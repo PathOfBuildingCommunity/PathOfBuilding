@@ -267,6 +267,8 @@ describe("PowerBuilder calculation options", function()
 			build.calcsTab.powerStat = powerStat
 			build.calcsTab.powerMax = nil
 			build.calcsTab.nodePowerMaxDepth = 1
+			-- One calculation can supply the next metric as well.
+			build.calcsTab.powerMetricCache = nil
 			build.calcsTab.miscCalculator = { function(override, useFullDPS, options)
 				callCount = callCount + 1
 				assert.are.same(expectedOptions, options)
@@ -417,6 +419,49 @@ describe("Power report scalar precalculation", function()
 		assert.is_true(freshLifeCalls > 0)
 		assert.same(cachedLife, snapshotPower(tab))
 		assert.is_not.same(hitPower, cachedLife)
+	end)
+
+	it("supplies the other metrics that a calculation has finished", function()
+		local tab = build.calcsTab
+		local offenceDefence = data.powerStatList[1]
+		local function report(powerStat, disableRelevance)
+			tab.powerStat = powerStat
+			local finishCount = countCalculations(tab)
+			tab:PowerBuilder(disableRelevance)
+			return snapshotPower(tab), finishCount()
+		end
+		for _, case in ipairs({
+			{ offenceDefence, { "TotalDPS", "LifeLeechRate", "Life", "Armour" }, "TotalEHP" },
+			{ findStat("TotalDPS"), { "CombinedDPS", "CritChance", "Evasion" }, "TotalEHP" },
+			{ findStat("TotalEHP"), { "Life", "Armour", "FireTakenHit" }, "TotalDPS" },
+			{ findStat("Armour"), { "Life", "Evasion" }, "Speed" },
+			{ findStat("Life"), { "Mana", "Str" }, "Armour" },
+		}) do
+			-- With every candidate calculated, and with the irrelevant ones skipped.
+			for _, disableRelevance in ipairs({ true, false }) do
+				tab:BuildOutput()
+				local first = report(case[1], disableRelevance)
+				local reused = { }
+				for _, name in ipairs(case[2]) do
+					local calculations
+					reused[name], calculations = report(findStat(name), disableRelevance)
+					if disableRelevance and case[1] ~= offenceDefence then
+						assert.are.equal(0, calculations, name)
+					end
+				end
+				local again, repeated = report(case[1], disableRelevance)
+				assert.are.equal(0, repeated)
+				assert.same(first, again)
+				for _, name in ipairs(case[2]) do
+					tab.powerMetricCache = nil
+					assert.same(report(findStat(name), disableRelevance), reused[name], name)
+				end
+			end
+			tab:BuildOutput()
+			report(case[1], true)
+			local _, calculations = report(findStat(case[3]), true)
+			assert.is_true(calculations > 0)
+		end
 	end)
 
 	it("reuses the completed shallow depth when a report expands", function()

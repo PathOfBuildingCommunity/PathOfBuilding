@@ -25,6 +25,7 @@ local playerStatCheckpoints = {
 	TotalEHP = "TotalEHP", SecondMinimalMaximumHitTaken = "TotalEHP", PhysicalTakenHit = "TotalEHP",
 	LightningTakenHit = "TotalEHP", ColdTakenHit = "TotalEHP", FireTakenHit = "TotalEHP", ChaosTakenHit = "TotalEHP",
 }
+local checkpointOrder = { Life = 1, Defence = 2, TotalEHP = 3 }
 
 local buffModeDropList = {
 	{ label = "Unbuffed", buffMode = "UNBUFFED" },
@@ -625,10 +626,20 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration, list, re
 	local baseValue = useSingleStat and data.powerStatList.GetFromOutput(calcBase, self.powerStat)
 	local metrics
 	local cacheField
-	if stat == "FullDPS" and reportGeneration then
-		cacheField = "fullDPSPowerCache"
-	elseif stat == "TotalDPS" or calcOptions.stopAfterPlayerStat then
+	local finishedStats = { }
+	if stat ~= "FullDPS" then
 		cacheField = "powerMetricCache"
+		-- The other metrics that the same calculation finishes.
+		local last = checkpointOrder[calcOptions.stopAfterPlayerStat]
+		for _, entry in ipairs(data.powerStatList) do
+			local order = checkpointOrder[playerStatCheckpoints[entry.stat]]
+			if entry.stat and entry.stat ~= "FullDPS" and (last and order and order <= last
+				or not last and not (entry.requiresEHP and calcOptions.skipEHP)) then
+				t_insert(finishedStats, entry)
+			end
+		end
+	elseif reportGeneration then
+		cacheField = "fullDPSPowerCache"
 	end
 	if cacheField then
 		metrics = self[cacheField]
@@ -685,6 +696,7 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration, list, re
 			modList = mods, modKey = effect.modKey,
 		}
 	end
+	local scoreName = stat or "Offence/Defence"
 	local function calcNodePower(override, singleKey, node, effect)
 		local entries, key, entry
 		if metrics then
@@ -692,8 +704,8 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration, list, re
 			key = singleKey or pathMetricKey(override.addNodes or override.removeNodes, override.removeNodes ~= nil,
 				effect and masteryIdentity(node, effect))
 			entry = entries[key]
-			if entry and entry[stat] ~= nil then
-				return entry[stat] - baseValue
+			if entry and entry[scoreName] ~= nil then
+				return useSingleStat and entry[stat] - baseValue or entry[scoreName]
 			end
 		end
 		if singleKey then
@@ -703,25 +715,26 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration, list, re
 			override.addNodes[buildMasteryEffectNode(node, effect)] = true
 		end
 		local output, skipped, canReuseFullDPS = calcPower(override, singleKey)
+		local value
 		if useSingleStat then
-			local value = data.powerStatList.GetFromOutput(output, self.powerStat)
-			if entries and (stat ~= "FullDPS" or canReuseFullDPS or skipped) and (entry or metrics.count < POWER_METRIC_CACHE_MAX_ENTRIES) then
-				if not entry then
-					entry = { }
-					entries[key] = entry
-					metrics.count = metrics.count + 1
-				end
-				-- A skipped candidate only proves the requested value. A
-				-- completed Hit DPS calculation can also supply player Life.
-				entry[stat] = value
-				if stat == "TotalDPS" and not skipped then
-					entry.Life = output.Life
-				end
-			end
-			return value - baseValue
+			value = data.powerStatList.GetFromOutput(output, self.powerStat)
+		else
+			local offence, defence = self:CalculateCombinedOffDefStat(output, calcBase)
+			value = { offence = offence, defence = defence }
 		end
-		local offence, defence = self:CalculateCombinedOffDefStat(output, calcBase)
-		return { offence = offence, defence = defence }
+		if entries and (stat ~= "FullDPS" or canReuseFullDPS or skipped) and (entry or metrics.count < POWER_METRIC_CACHE_MAX_ENTRIES) then
+			if not entry then
+				entry = { }
+				entries[key] = entry
+				metrics.count = metrics.count + 1
+			end
+			entry[scoreName] = value
+			-- A skipped candidate only proves the requested value.
+			for _, finished in ipairs(skipped and { } or finishedStats) do
+				entry[finished.stat] = data.powerStatList.GetFromOutput(output, finished)
+			end
+		end
+		return useSingleStat and value - baseValue or value
 	end
 	local cache = { }
 	local radiusNodes = { }
