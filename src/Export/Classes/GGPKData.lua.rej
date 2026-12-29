@@ -1,0 +1,31 @@
+diff a/src/Export/Classes/GGPKData.lua b/src/Export/Classes/GGPKData.lua	(rejected hunks)
+@@ -82,6 +88,29 @@ function GGPKClass:ExtractFilesWithBunFromTable(fileTable, useRegex)
+ 	os.remove(manifest)
+ end
+ 
++-- Used when there is no GGPK/Steam path to extract from (data source made from extracted DAT files).
++-- Regex entries can't be checked against the disk, so they are skipped.
++function GGPKClass:WarnMissingExtractedFiles(fileTable, useRegex)
++	if useRegex then
++		return
++	end
++	local missing = { }
++	for _, fname in ipairs(fileTable) do
++		local f = io.open(self.oozPath .. fname:gsub("/", "\\"), "rb")
++		if f then
++			f:close()
++		else
++			t_insert(missing, fname)
++		end
++	end
++	if #missing > 0 then
++		printf("No GGPK path set; cannot extract %d file(s). Extract them into %s first:", #missing, self.oozPath)
++		for _, fname in ipairs(missing) do
++			printf("  %s", fname)
++		end
++	end
++end
++
+ function GGPKClass:ExtractFiles(reExport)
+ 	if reExport then
+ 		local datList, csdList, otList, itList = self:GetNeededFiles()
