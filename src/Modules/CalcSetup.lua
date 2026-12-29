@@ -152,6 +152,9 @@ function calcs.buildModListForNode(env, node, reuse)
 	end
 	if node.type == "Keystone" then
 		modList:AddMod(node.keystoneMod)
+		if node.keystoneMod and node.keystoneMod.value == "Avatar of Fire" then
+			modList:NewMod("Condition:HaveAvatarOfFire", "FLAG", true, "Tree:"..node.id)
+		end
 	else
 		modList:AddList(node.modList)
 	end
