@@ -2148,6 +2148,14 @@ local function timelessJewel(num, _, name)
 		mod("JewelData", "LIST", { key = "conqueredBy", value = { id = num, conqueror = conqueror } })
 	}
 end
+-- The calculation only needs CanWither. The configuration scan also needs
+-- the chance and duration, and must distinguish conditional sources.
+local witherOnHit = "(%d+%.?%d*)%% chance to inflict withered for (%d+%.?%d*) seconds on hit"
+local witherAfterCast = "inflict withered for (%d+%.?%d*) seconds on hit if you've cast (.-) in the past (%d+) seconds"
+local function selfCastCondition(curse)
+	return "SelfCast" .. firstToUpper(curse):gsub(" %l", string.upper):gsub(" ", "")
+end
+
 -- List of special modifiers
 ---@type table<string, Mod[]|fun(num: number, ...: string): Mod[]>
 local specialModList = {
@@ -2820,7 +2828,7 @@ local specialModList = {
 	},
 	["(%d+)%% increased golem damage per summoned golem"] = function(num) return { mod("MinionModifier", "LIST", { mod = mod("Damage", "INC", num) }, { type = "SkillType", skillType = SkillType.Golem }, { type = "PerStat", stat = "ActiveGolemLimit" }) } end,
 	["shocks from your hits always increase damage taken by at least (%d+)%%"] = function(num) return { mod("ShockMinimum", "BASE", num) } end,
-	["chills from your hits always reduce action speed by at least (%d+)%%"] = function(num) return { mod("ChillBase", "BASE", num) } end,
+	["chills from your hits always reduce action speed by at least (%d+)%%"] = function(num) return { mod("ChillMinimum", "BASE", num) } end,
 	["(%d+)%% more damage with ignites you inflict with hits for which the highest damage type is fire"] = function(num) return {
 		mod("Damage", "MORE", num, nil, 0, KeywordFlag.Ignite, { type = "Condition", var = "FireIsHighestDamageType" }) ,
 		flag("ChecksHighestDamage"),
@@ -4288,9 +4296,11 @@ local specialModList = {
 	["warcries have infinite power"] = { flag("WarcryInfinitePower") },
 	["your warcries do not grant buffs or charges to you"] = { flag("CannotGainWarcryBuffs") },
 	["(%d+)%% chance to inflict corrosion on hit with attacks"] = { flag("Condition:CanCorrode") },
-	["(%d+)%% chance to inflict withered for (%d+) seconds on hit"] = { flag("Condition:CanWither") },
+	[witherOnHit] = { flag("Condition:CanWither") },
 	["melee weapon hits inflict (%d+) withered debuffs for (%d+) seconds"] = { flag("Condition:CanWither") },
-	["inflict withered for (%d+) seconds on hit if you've cast (.-) in the past (%d+) seconds"] = function (_, _, curse) return { flag("Condition:CanWither", { type = "Condition", var = "SelfCast"..curse:gsub("^%l", string.upper):gsub(" %l", string.upper):gsub(" ", "") }) } end,
+	[witherAfterCast] = function(_, _, curse)
+		return { flag("Condition:CanWither", { type = "Condition", var = selfCastCondition(curse) }) }
+	end,
 	["(%d+)%% chance to inflict withered for (%d+) seconds on hit with this weapon"] = { flag("Condition:CanWither") },
 	["(%d+)%% chance to inflict withered for (%d+) seconds on hit against cursed enemies"] = { flag("Condition:CanWither", { type = "ActorCondition", actor = "enemy", var = "Cursed" }) },
 	["(%d+)%% chance to inflict withered for two seconds on hit if there are (%d+) or fewer withered debuffs on enemy"] = { flag("Condition:CanWither") },
@@ -6767,6 +6777,53 @@ local function scan(line, patternList, plain)
 	end
 end
 
+-- Triggers describe possible sources, not active buffs. Keep them out of
+-- the calculation mod list and ModCache. Only the configuration scan asks
+-- for these details, using the item's or passive's already parsed mods.
+local triggerList = {
+	["gain a blitz charge on critical strike"] = "BlitzOnCrit",
+	["gain a challenger charge when you kill an enemy while in sand stance"] = "ChallengerOnKill",
+	["gain a divine charge on hit"] = "DivineOnHit",
+	["bleeding you inflict is reflected to you"] = "ReflectBleed",
+	["poison you inflict is reflected to you if you have fewer than 100 poisons on you"] = "ReflectPoison",
+}
+local triggerPatterns = {
+	["(%d+%.?%d*)%% chance to gain a siphoning charge when you use a skill"] = "SiphoningOnSkillUse",
+	["(%d+%.?%d*)%% chance to gain a challenger charge when you hit a rare or unique enemy while in blood stance"] = "ChallengerOnHit",
+	["(%d+%.?%d*)%% chance to grant an? (%a+) charge to nearby allies on hit"] = "GrantChargeOnHit",
+	["minions have (%d+%.?%d*)%% chance to gain an? (%a+) charge on hit"] = "MinionChargeOnHit",
+	[witherOnHit] = "WitherOnHit",
+	[witherAfterCast] = "WitherAfterCast",
+}
+local function parseModTrigger(line, mods)
+	for _, mod in ipairs(mods or { }) do
+		if mod.name == "Condition:CanGainHerEmbrace" then return { name = "HerEmbrace" } end
+		local effect = mod.name == "EnemyModifier" and mod.value.mod or mod
+		for _, tag in ipairs(effect) do
+			if tag.type == "Condition" and not tag.neg then
+				if effect.name == "Condition:Intimidated" and tag.var == "ChampionIntimidate"
+					or effect.name == "ProjectileCount" and tag.var == "SacrificeMinionOnAttack"
+					or effect.name == "ElementalDamage" and tag.var == "Divinity" then
+					return { name = tag.var }
+				end
+			end
+		end
+	end
+	line = line:lower()
+	if triggerList[line] then return { name = triggerList[line] } end
+	local name, extra, caps = scan(line, triggerPatterns)
+	if not name or extra ~= "" then return end
+	if name == "WitherAfterCast" then
+		return { name = "WitherOnHit", chance = 100, duration = tonumber(caps[1]), condition = selfCastCondition(caps[2]) }
+	end
+	local chance = tonumber(caps[1])
+	if not chance or chance <= 0 then return end
+	if name == "WitherOnHit" then return { name = name, chance = chance, duration = tonumber(caps[2]) } end
+	local charge = caps[2] and firstToUpper(caps[2])
+	if charge and charge ~= "Power" and charge ~= "Frenzy" and charge ~= "Endurance" then return end
+	return { name = name, chance = chance, charge = charge }
+end
+
 local function parseMod(line, order)
 	-- Check if this is a special modifier
 	local lineLower = line:lower()
@@ -7172,5 +7229,6 @@ return {
 		end
 		return unpack(copyTable(cache[line]))
 	end,
+	parseModTrigger = parseModTrigger,
 	parseModCache = cache
 }
