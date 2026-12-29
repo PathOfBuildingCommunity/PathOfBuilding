@@ -1376,6 +1376,22 @@ function calcs.offence(env, actor, activeSkill)
 		else
 			skillData.timeOverride = output.MineLayingTime / output.MineThrowCount
 		end
+
+		-- Rearmed mines still need to be detonated again. See https://poedb.tw/us/Tremor_Rod
+		local extraDetonations = skillModList:Sum("BASE", skillCfg, "MineAdditionalDetonations")
+		if extraDetonations > 0 then
+			local used = m_min(100, m_max(0, env.configInput.mineExtraDetonationPercent or 0))
+			output.MineDetonations = 1 + extraDetonations * used / 100
+			skillData.dpsMultiplier = (skillData.dpsMultiplier or 1) * output.MineDetonations
+			if breakdown then
+				breakdown.MineDetonations = {
+					s_format("%.2f ^8(available extra detonations per mine)", extraDetonations),
+					s_format("* %d%% ^8(extra detonations used in Configuration)", used),
+					"+ 1 ^8(initial detonation)",
+					s_format("= %.2f ^8(detonations per mine)", output.MineDetonations),
+				}
+			end
+		end
 		
 		if breakdown then
 			breakdown.MineLayingTime = { }
