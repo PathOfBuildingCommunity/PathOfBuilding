@@ -16,10 +16,11 @@ jobs:
   spellcheck:
     runs-on: ubuntu-latest
     env:
-      CONFIG_URL:  https://raw.githubusercontent.com/Nightblade/pob-dict/main
+      CONFIG_URL: https://raw.githubusercontent.com/Nightblade/pob-dict/main
     steps:
+
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
 
@@ -29,7 +30,7 @@ jobs:
 
       - name: Fetch config file and dictionaries
         run:
-          curl --silent --show-error --parallel --remote-name-all
+          curl --fail --retry 3 --retry-all-errors --silent --show-error --parallel --remote-name-all
             ${{ env.CONFIG_URL }}/cspell.json
             ${{ env.CONFIG_URL }}/pob-dict.txt
             ${{ env.CONFIG_URL }}/poe-dict.txt
@@ -38,7 +39,7 @@ jobs:
             ${{ env.CONFIG_URL }}/contribs-dict.txt
 
       - name: Run cspell
-        uses: streetsidesoftware/cspell-action@v8
+        uses: streetsidesoftware/cspell-action@v10
         with:
           files: '**' # needed as workaround for non-incremental runs (overrides in config still work ok)
           config: "cspell.json"
