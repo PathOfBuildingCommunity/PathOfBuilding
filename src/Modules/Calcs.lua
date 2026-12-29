@@ -124,6 +124,8 @@ local function saveCalculationState(env, withModifiers)
 				save(value.skillCond)
 			end
 		end
+		-- Converting added damage replaces its modifiers in here.
+		save(skill.baseSkillModList)
 		save(skill.minion and skill.minion.itemList)
 	end
 	if withModifiers then

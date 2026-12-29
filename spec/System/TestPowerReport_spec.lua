@@ -1317,6 +1317,19 @@ describe("Full DPS passive comparisons", function()
 		return keeps, reused
 	end
 
+	it("puts the added damage of a skill back after Cryogenesis converted it", function()
+		newBuild()
+		build.skillsTab:PasteSocketGroup("Fireball 20/0  1\nAdded Cold Damage 20/0  1")
+		build.configTab.input.customMods = "+10 to Intelligence\n50% increased Cold Damage"
+		build.configTab:BuildModList()
+		build.buildFlag = true
+		runCallback("OnFrame")
+		assert.are.same({ true, true }, (assertSetupReuse({
+			"You gain Added Lightning Damage instead of Added Damage of other types if Intelligence exceeds both other Attributes",
+			"30% increased Cold Damage",
+		})))
+	end)
+
 	for _, full in ipairs({ true, false }) do
 		it("keeps the prepared skills between passives " .. (full and "in Full DPS" or "without a Full DPS group"), function()
 			newBuild()
