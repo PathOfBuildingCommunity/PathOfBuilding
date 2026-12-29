@@ -94,7 +94,7 @@ function SharedItemSetListClass:ReceiveDrag(type, value, source)
 				end
 			end
 		end
-		t_insert(self.list, self.dragIndex or #self.list + 1, sharedItemList)
+		t_insert(self.list, self.selDragIndex or #self.list + 1, sharedItemList)
 	end
 end
 
