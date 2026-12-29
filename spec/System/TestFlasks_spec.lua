@@ -50,4 +50,50 @@ describe("Flasks", function()
 		assert.are.equal(generic.Ward, combined.Ward)
 		assert.are.equal(genericControl.Armour, combined.Armour)
 	end)
+
+	it("counts the shared life regeneration suffix only once with Cinderswallow Urn", function()
+		local suffix = "\n{crafted}Regenerate 3% of Life per second during Effect"
+		local output = buildFlasks({
+			"Rarity: UNIQUE\nCinderswallow Urn\nSilver Flask\nImplicits: 0" .. suffix,
+			"Rarity: MAGIC\nAquamarine Flask of Craft\nAquamarine Flask\nImplicits: 0" .. suffix,
+		})
+
+		assert.are.equal(output.Life * 3 / 100, output.LifeRegen)
+		assert.is_true(build.calcsTab.mainEnv.player.modDB:Flag(nil, "Condition:Onslaught"))
+	end)
+
+	it("uses the highest effective stun avoidance and retains a legacy Cinderswallow modifier", function()
+		local suffix = "\n{crafted}50% Chance to Avoid being Stunned during Effect"
+		local output = buildFlasks({
+			"Rarity: UNIQUE\nCinderswallow Urn\nSilver Flask\nImplicits: 0" .. suffix ..
+				"\n{crafted}12% increased Movement Speed during Effect",
+			"Rarity: MAGIC\nBasalt Flask of Craft\nBasalt Flask\nImplicits: 0" .. suffix,
+		}, "Magic Utility Flasks applied to you have 20% increased Effect")
+
+		assert.are.equal(60, output.StunAvoidChance)
+		local mods = build.calcsTab.mainEnv.player.modDB
+		assert.are.equal(12, mods:Sum("INC", { source = "Item" }, "MovementSpeed"))
+	end)
+
+	it("merges shared rarity with Cinderswallow while keeping other flask rarity effects", function()
+		buildFlasks({
+			"Rarity: UNIQUE\nCinderswallow Urn\nSilver Flask\nImplicits: 0\n{crafted}+30% to Item Rarity during Effect",
+			"Rarity: MAGIC\nGold Flask of Craft\nGold Flask\nImplicits: 0\n{crafted}+20% to Item Rarity during Effect",
+			"Rarity: UNIQUE\nDivination Distillate\nLarge Hybrid Flask\nImplicits: 0\n+50% to Item Rarity during Effect",
+		})
+
+		local mods = build.calcsTab.mainEnv.player.modDB
+		assert.are.equal(110, mods:Sum("BASE", nil, "LootRarity"))
+	end)
+
+	it("counts the shared damage taken as life leech suffix only once", function()
+		local suffix = "\n{crafted}15% of Damage Taken from Hits is Leeched as Life during Effect"
+		buildFlasks({
+			"Rarity: UNIQUE\nCinderswallow Urn\nSilver Flask\nImplicits: 0" .. suffix,
+			"Rarity: MAGIC\nGranite Flask of Craft\nGranite Flask\nImplicits: 0" .. suffix,
+		})
+
+		local mods = build.calcsTab.mainEnv.player.modDB
+		assert.are.equal(15, mods:Sum("BASE", nil, "DamageTakenWhenHitLifeLeech"))
+	end)
 end)
