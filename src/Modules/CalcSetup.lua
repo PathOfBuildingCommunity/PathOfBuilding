@@ -711,16 +711,14 @@ function calcs.initEnv(build, mode, override, specEnv)
 		end
 	end
 
-	local allocatedNotableCount = env.spec.allocatedNotableCount
-	local allocatedKeystoneCount = env.spec.allocatedKeystoneCount
-	local allocatedMasteryCount = env.spec.allocatedMasteryCount
-	local allocatedMasteryTypeCount = env.spec.allocatedMasteryTypeCount
-	local allocatedMasteryTypes = copyTable(env.spec.allocatedMasteryTypes)
-	local allocatedTattooTypes = copyTable(env.spec.allocatedTattooTypes)
-
-
-
 	if not accelerate.nodeAlloc then
+		local allocatedNotableCount = env.spec.allocatedNotableCount
+		local allocatedKeystoneCount = env.spec.allocatedKeystoneCount
+		local allocatedMasteryCount = env.spec.allocatedMasteryCount
+		local allocatedMasteryTypeCount = env.spec.allocatedMasteryTypeCount
+		local allocatedMasteryTypes = copyTable(env.spec.allocatedMasteryTypes)
+		local allocatedTattooTypes = copyTable(env.spec.allocatedTattooTypes)
+
 		-- Build list of passive nodes
 		local nodes
 		if override.addNodes or override.removeNodes then
@@ -782,28 +780,35 @@ function calcs.initEnv(build, mode, override, specEnv)
 		else
 			nodes = copyTable(env.spec.allocNodes, true)
 		end
+		-- Full DPS reuses these nodes for later skills, so keep their adjusted counts with them.
+		env.allocatedNotableCount = allocatedNotableCount
+		env.allocatedKeystoneCount = allocatedKeystoneCount
+		env.allocatedMasteryCount = allocatedMasteryCount
+		env.allocatedMasteryTypeCount = allocatedMasteryTypeCount
+		env.allocatedMasteryTypes = allocatedMasteryTypes
+		env.allocatedTattooTypes = allocatedTattooTypes
 		env.allocNodes = nodes
 		env.initialNodeModDB = calcs.buildModListForNodeList(env, env.allocNodes, true)
 		modLib.mergeKeystones(env, env.initialNodeModDB)
 	end
 
-	if allocatedNotableCount and allocatedNotableCount > 0 then
-		modDB:NewMod("Multiplier:AllocatedNotable", "BASE", allocatedNotableCount)
+	if env.allocatedNotableCount and env.allocatedNotableCount > 0 then
+		modDB:NewMod("Multiplier:AllocatedNotable", "BASE", env.allocatedNotableCount)
 	end
-	if allocatedKeystoneCount and allocatedKeystoneCount > 0 then
-		modDB:NewMod("Multiplier:AllocatedKeystone", "BASE", allocatedKeystoneCount)
+	if env.allocatedKeystoneCount and env.allocatedKeystoneCount > 0 then
+		modDB:NewMod("Multiplier:AllocatedKeystone", "BASE", env.allocatedKeystoneCount)
 	end
-	if allocatedMasteryCount and allocatedMasteryCount > 0 then
-		modDB:NewMod("Multiplier:AllocatedMastery", "BASE", allocatedMasteryCount)
+	if env.allocatedMasteryCount and env.allocatedMasteryCount > 0 then
+		modDB:NewMod("Multiplier:AllocatedMastery", "BASE", env.allocatedMasteryCount)
 	end
-	if allocatedMasteryTypeCount and allocatedMasteryTypeCount > 0 then
-		modDB:NewMod("Multiplier:AllocatedMasteryType", "BASE", allocatedMasteryTypeCount)
+	if env.allocatedMasteryTypeCount and env.allocatedMasteryTypeCount > 0 then
+		modDB:NewMod("Multiplier:AllocatedMasteryType", "BASE", env.allocatedMasteryTypeCount)
 	end
-	if allocatedMasteryTypes["Life Mastery"] and allocatedMasteryTypes["Life Mastery"] > 0 then
-		modDB:NewMod("Multiplier:AllocatedLifeMastery", "BASE", allocatedMasteryTypes["Life Mastery"])
+	if env.allocatedMasteryTypes["Life Mastery"] and env.allocatedMasteryTypes["Life Mastery"] > 0 then
+		modDB:NewMod("Multiplier:AllocatedLifeMastery", "BASE", env.allocatedMasteryTypes["Life Mastery"])
 	end
-	if allocatedTattooTypes then
-		for type, count in pairs(allocatedTattooTypes) do
+	if env.allocatedTattooTypes then
+		for type, count in pairs(env.allocatedTattooTypes) do
 			env.modDB.multipliers[type] = count
 		end
 	end
