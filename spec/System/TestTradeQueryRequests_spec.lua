@@ -143,6 +143,88 @@ Strict-Transport-Security: max-age=63115200; includeSubDomains; preload]]
 	end)
 
 	describe("SearchWithQueryWeightAdjusted", function()
+		local function weightedListing(id, weight)
+			return {
+				id = id,
+				listing = {
+					price = { amount = 1, currency = "chaos", type = "~price" },
+					account = { name = "seller" },
+				},
+				item = {
+					rarity = "Rare",
+					name = "Test Jewel",
+					typeLine = "Cobalt Jewel",
+					pseudoMods = { { description = "Sum: " .. weight } },
+				},
+			}
+		end
+
+		it("raises the minimum after a capped search fetch returns nine of ten listings", function()
+			local tradeRequests = new("TradeQueryRequests"):TradeQueryRequests(mock_limiter)
+			tradeRequests.maxFetchPerSearch = 10
+			local query = [[{"query":{"stats":[{"type":"weight","value":{"min":38},"filters":[]}]}}]]
+			local ids, listings = {}, {}
+			for index = 1, 10 do
+				ids[index] = "item" .. index
+			end
+			for index = 1, 9 do
+				listings[index] = weightedListing(ids[index], index == 2 and 200 or 150)
+			end
+			local completions = 0
+			tradeRequests:SearchWithQueryWeightAdjusted("pc", "Standard", query, function(items, err)
+				assert.is_nil(err)
+				assert.are.equal(9, #items)
+				completions = completions + 1
+			end)
+
+			table.remove(tradeRequests.requestQueue.search, 1).callback(dkjson.encode({ id = "capped", total = 10000, result = ids }))
+			local sample = table.remove(tradeRequests.requestQueue.fetch, 1)
+			assert.are.equal("https://www.pathofexile.com/api/trade/fetch/" .. table.concat(ids, ",") .. "?query=capped", sample.url)
+			sample.callback(dkjson.encode({ result = listings }))
+
+			assert.are.equal(0, completions)
+			assert.are.equal(1, #tradeRequests.requestQueue.search)
+			local retry = table.remove(tradeRequests.requestQueue.search, 1)
+			assert.are.equal(119, dkjson.decode(retry.body).query.stats[1].value.min)
+			retry.callback(dkjson.encode({ id = "narrowed", total = 10, result = ids }))
+			table.remove(tradeRequests.requestQueue.fetch, 1).callback(dkjson.encode({ result = listings }))
+			assert.are.equal(1, completions)
+		end)
+
+		it("fills both fetch pages when a capped search cannot raise the minimum", function()
+			local tradeRequests = new("TradeQueryRequests"):TradeQueryRequests(mock_limiter)
+			tradeRequests.maxFetchPerSearch = 20
+			local query = [[{"query":{"stats":[{"type":"weight","value":{"min":200},"filters":[]}]}}]]
+			local ids, listings, fetchedIds = {}, {}, {}
+			for index = 1, 21 do
+				ids[index] = "item" .. index
+				listings[index] = weightedListing(ids[index], 200)
+			end
+			local completions = 0
+			tradeRequests:SearchWithQueryWeightAdjusted("pc", "Standard", query, function(items, err, finalQuery)
+				assert.is_nil(err)
+				assert.are.equal(200, dkjson.decode(finalQuery).query.stats[1].value.min)
+				for index, item in ipairs(items) do
+					fetchedIds[index] = item.id
+				end
+				completions = completions + 1
+			end)
+
+			table.remove(tradeRequests.requestQueue.search, 1).callback(dkjson.encode({ id = "capped", total = 10000, result = ids }))
+			local sample = table.remove(tradeRequests.requestQueue.fetch, 1)
+			assert.are.equal("https://www.pathofexile.com/api/trade/fetch/" .. table.concat(ids, ",", 1, 10) .. "?query=capped", sample.url)
+			sample.callback(dkjson.encode({ result = {unpack(listings, 1, 10)} }))
+
+			assert.are.equal(0, completions)
+			assert.are.equal(0, #tradeRequests.requestQueue.search)
+			assert.are.equal(1, #tradeRequests.requestQueue.fetch)
+			local secondPage = table.remove(tradeRequests.requestQueue.fetch, 1)
+			assert.are.equal("https://www.pathofexile.com/api/trade/fetch/" .. table.concat(ids, ",", 11, 20) .. "?query=capped", secondPage.url)
+			secondPage.callback(dkjson.encode({ result = {unpack(listings, 11, 20)} }))
+			assert.same({unpack(ids, 1, 20)}, fetchedIds)
+			assert.are.equal(1, completions)
+		end)
+
 		-- Pass: Caps at 5 calls on large results
 		-- Fail: Exceeds 5, indicating loop without bound, risking stack overflow or endless API calls
 		it("respects recursion limit", function()
