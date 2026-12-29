@@ -492,6 +492,18 @@ function CalcsTabClass:BuildPower()
 	end
 end
 
+-- Nodes with the same modKey can still calculate differently: radius jewels only apply to the nodes
+-- in their radius, small, notable and ascendancy passives are scaled separately, and weapon set nodes add a condition
+local function powerCacheKey(env, node)
+	local key = node.modKey .. "|" .. node.type .. (node.isAttribute and "|attribute" or "") .. (node.ascendancyName and "|" .. node.ascendancyName or "") .. "|" .. (node.allocMode or 0)
+	for index, rad in ipairs(env.radiusJewelList) do
+		if rad.nodes[node.id] then
+			key = key .. "|" .. index
+		end
+	end
+	return key
+end
+
 -- Estimate the offensive and defensive power of all unallocated nodes
 function CalcsTabClass:PowerBuilder()
 	-- local timer_start = GetTime()
