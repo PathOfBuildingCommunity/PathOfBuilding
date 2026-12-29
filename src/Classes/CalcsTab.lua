@@ -540,7 +540,8 @@ function CalcsTabClass:PowerBuilder()
 			if node.path and not node.ascendancyName then
 				newPowerMax.singleStat = m_max(newPowerMax.singleStat, power.singleStat)
 				power.pathPower = power.singleStat
-				if distance > 1 then
+				-- The power report only lists unallocated nodes with positive power, so skip the costly path calculation for the rest
+				if distance > 1 and power.singleStat > 0 then
 					power.pathPower = self:CalculatePowerStat(self.powerStat, calcFunc({ addNodes = buildPathNodes() }, useFullDPS), calcBase)
 				end
 			end
