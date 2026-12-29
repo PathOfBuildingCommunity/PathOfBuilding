@@ -11,7 +11,7 @@
 
 ## Before editing
 
-Follow [CONTRIBUTING.md](CONTRIBUTING.md). Use the [codebase overview](docs/rundown.md) and the guide for your task.
+Follow [CONTRIBUTING.md](CONTRIBUTING.md). Use the [codebase overview](docs/rundown.md) and the guide for your task. Use the terms in the [glossary](GLOSSARY.md).
 
 - [Adding modifiers](docs/addingMods.md) and [modifier syntax](docs/modSyntax.md)
 - [Adding skills](docs/addingSkills.md)

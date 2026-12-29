@@ -1,0 +1,22 @@
+{
+	"$schema": "https://json.schemastore.org/claude-code-settings.json",
+	"includeGitInstructions": false,
+	"permissions": {
+		"ask": [
+			"Bash(gh pr create *)",
+			"Bash(gh pr new *)",
+			"Bash(gh pr edit *)",
+			"Bash(gh pr ready *)",
+			"PowerShell(gh pr create *)",
+			"PowerShell(gh pr new *)",
+			"PowerShell(gh pr edit *)",
+			"PowerShell(gh pr ready *)"
+		],
+		"deny": [
+			"Edit(/src/Data/ModCache.lua)",
+			"Edit(/src/Data/Bases/**)",
+			"Edit(/src/Data/Skills/**)",
+			"Edit(/src/Data/StatDescriptions/**)"
+		]
+	}
+}
