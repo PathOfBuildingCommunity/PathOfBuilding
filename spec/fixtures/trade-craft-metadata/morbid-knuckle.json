@@ -1,0 +1,163 @@
+{
+  "rarity": "Rare",
+  "name": "Morbid Knuckle",
+  "typeLine": "Sorcerer Gloves",
+  "ilvl": 85,
+  "explicitMods": [
+    {
+      "description": "84% increased Energy Shield",
+      "domain": "explicit",
+      "hash": "stat.explicit.stat_4015621042",
+      "mods": [
+        {
+          "name": "Indomitable",
+          "tier": "P2",
+          "level": 72,
+          "magnitudes": [
+            {
+              "min": "80",
+              "max": "91"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "description": "+126 to maximum Life",
+      "domain": "explicit",
+      "hash": "stat.explicit.stat_3299347043",
+      "mods": [
+        {
+          "name": "Athlete's",
+          "tier": "P1",
+          "level": 54,
+          "magnitudes": [
+            {
+              "min": "115",
+              "max": "129"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "description": "+72 to maximum Mana",
+      "domain": "explicit",
+      "hash": "stat.explicit.stat_1050105434",
+      "mods": [
+        {
+          "name": "Zaffre",
+          "tier": "P1",
+          "level": 81,
+          "magnitudes": [
+            {
+              "min": "69",
+              "max": "73"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "description": "+35% to Lightning Resistance",
+      "domain": "explicit",
+      "hash": "stat.explicit.stat_1671376347",
+      "mods": [
+        {
+          "name": "of the Tempest",
+          "tier": "S4",
+          "level": 49,
+          "magnitudes": [
+            {
+              "min": "30",
+              "max": "35"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "description": "+34% to Chaos Resistance",
+      "domain": "explicit",
+      "hash": "stat.explicit.stat_2923486259",
+      "mods": [
+        {
+          "name": "of Bameth",
+          "tier": "S1",
+          "level": 81,
+          "magnitudes": [
+            {
+              "min": "31",
+              "max": "35"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "description": "+28 to Intelligence",
+      "flags": {
+        "crafted": true
+      },
+      "domain": "crafted",
+      "hash": "stat.crafted.stat_328541901",
+      "mods": [
+        {
+          "name": "of Craft",
+          "tier": "R3",
+          "level": 40,
+          "magnitudes": [
+            {
+              "min": "26",
+              "max": "30"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "extended": {
+    "hashes": {
+      "explicit": [
+        [
+          "explicit.stat_4015621042",
+          [
+            1
+          ]
+        ],
+        [
+          "explicit.stat_3299347043",
+          [
+            3
+          ]
+        ],
+        [
+          "explicit.stat_1050105434",
+          [
+            0
+          ]
+        ],
+        [
+          "explicit.stat_1671376347",
+          [
+            4
+          ]
+        ],
+        [
+          "explicit.stat_2923486259",
+          [
+            2
+          ]
+        ]
+      ],
+      "crafted": [
+        [
+          "crafted.stat_328541901",
+          [
+            0
+          ]
+        ]
+      ]
+    }
+  }
+}
