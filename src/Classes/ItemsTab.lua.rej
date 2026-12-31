@@ -1,0 +1,71 @@
+diff a/src/Classes/ItemsTab.lua b/src/Classes/ItemsTab.lua	(rejected hunks)
+@@ -2353,6 +2353,15 @@ function ItemsTabClass:CraftClusterJewel()
+ 	end
+ end
+ 
++local function sharesFamily(mod, families)
++	for _, family in ipairs(mod.families or { }) do
++		if families and isValueInArray(families, family) then
++			return true
++		end
++	end
++	return false
++end
++
+ -- Update affix selection controls
+ function ItemsTabClass:UpdateAffixControls()
+ 	self.affixSortRevision = self.build.outputRevision
+@@ -2511,6 +2520,7 @@ end
+ function ItemsTabClass:UpdateAffixControl(control, item, affixType, outputTable, outputIndex, powerCache)
+ 	local extraTags = { }
+ 	local excludeGroups = { }
++	local excludeFamilies = { }
+ 	for _, table in ipairs({"prefixes","suffixes"}) do
+ 		for index = 1, (item[table].limit or (item.affixLimit / 2)) do
+ 			if index ~= outputIndex or table ~= outputTable then
+@@ -2519,6 +2529,9 @@ function ItemsTabClass:UpdateAffixControl(control, item, affixType, outputTable,
+ 					if mod.group then
+ 						excludeGroups[mod.group] = true
+ 					end
++					for _, family in ipairs(mod.families or { }) do
++						t_insert(excludeFamilies, family)
++					end
+ 					if mod.tags then
+ 						for _, tag in ipairs(mod.tags) do
+ 							extraTags[tag] = true
+@@ -2534,10 +2547,14 @@ function ItemsTabClass:UpdateAffixControl(control, item, affixType, outputTable,
+ 			extraTags[skill.tag] = true
+ 		end
+ 	end
++	local selAffix = item[outputTable][outputIndex].modId
+ 	local affixList = { }
+ 	for modId, mod in pairs(item.affixes) do
+ 		if mod.type == affixType and not excludeGroups[mod.group] and item:GetModSpawnWeight(mod, extraTags) > 0 then
+-			t_insert(affixList, modId)
++			-- Older builds can already have two different groups from the same family.
++			if modId == selAffix or not sharesFamily(mod, excludeFamilies) then
++				t_insert(affixList, modId)
++			end
+ 		end
+ 	end
+ 	table.sort(affixList, function(a, b)
+@@ -2561,7 +2578,6 @@ function ItemsTabClass:UpdateAffixControl(control, item, affixType, outputTable,
+ 	control.slider.shown = false
+ 	control.slider.val = main.defaultItemAffixQuality or 0.5
+ 	control.rollCount = nil
+-	local selAffix = item[outputTable][outputIndex].modId
+ 	if (item.type == "Jewel" and item.base.subType ~= "Abyss") then
+ 		for i, modId in pairs(affixList) do
+ 			local mod = item.affixes[modId]
+@@ -3314,8 +3330,9 @@ function ItemsTabClass:CorruptDisplayItem() -- todo implement vaal orb new outco
+ 			local mod = listMod.mod
+ 			local alreadySelected = false
+ 			for _, other in ipairs(others) do
+-				local otherMod = other and other.selIndex and other.selIndex > 1 and other.list[other.selIndex].mod
+-				if otherMod and mod.group == otherMod.group then
++				local selected = other:GetSelValue()
++				local otherMod = selected and selected.mod
++				if otherMod and (mod.group == otherMod.group or (modType == "Corrupted" and sharesFamily(mod, otherMod.families))) then
+ 					alreadySelected = true
+ 				end
+ 			end
