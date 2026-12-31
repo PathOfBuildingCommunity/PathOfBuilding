@@ -1,0 +1,22 @@
+diff a/spec/System/TestTradeQuery_spec.lua b/spec/System/TestTradeQuery_spec.lua	(rejected hunks)
+@@ -80,7 +80,7 @@ describe("TradeQuery", function ()
+ 			mock_tradeQuery:PriceItemRowDisplay(1, nil, 0, 20)
+ 			mock_tradeQuery.pbLeague = "Standard"
+ 			mock_tradeQuery.itemIndexTbl[1] = 1
+-			mock_tradeQuery.resultTbl[1] = { { trader = "ExampleAccount", weight = "100", priceType = "~b/o" } }
++			mock_tradeQuery.resultTbl[1] = { { trader = "ExampleAccount", weight = "100", priceType = "~b/o", amount = 5, currency = "divine" } }
+ 		end)
+ 
+ 		after_each(function()
+@@ -100,7 +100,10 @@ describe("TradeQuery", function ()
+ 				else
+ 					assert.same(group, encodedQuery.stats[1])
+ 				end
+-				assert.same({ input = "ExampleAccount" }, encodedQuery.filters.trade_filters.filters.account)
++				local tradeFilters = encodedQuery.filters.trade_filters.filters
++				assert.same({ option = "divine", min = 5, max = 5 }, tradeFilters.price)
++				-- the account filter is too complex to combine with a weighted sum
++				assert.same(group.type ~= "weight" and { input = "ExampleAccount" } or nil, tradeFilters.account)
+ 			end)
+ 		end
+ 	end)

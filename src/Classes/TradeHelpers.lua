@@ -661,4 +661,37 @@ function M.B64GzipDecode(str)
 	if not data then return end
 	return Inflate(data)
 end
+-- The trade site rejects searches above this complexity
+M.maxQueryComplexity = 250
+-- Cost of a single stat or property filter
+M.filterComplexity = 5
+
+--- Estimates the complexity of a trade query. The complexity amount for each query is included in
+--  the response. A complexity over maxQueryComplexity fails with a 400 error
+---@param query table The "query" part of a search request
+---@return integer
+function M.getQueryComplexity(query)
+	local complexity = 20
+	-- groups have a base count
+	for _, group in ipairs(query.stats or {}) do
+		complexity = complexity + (group.type == "weight" and 40 or 5) + #group.filters * M.filterComplexity
+	end
+	for _, section in pairs(query.filters or {}) do
+		complexity = complexity + 5
+		for name in pairs(section.filters or {}) do
+			if name == "account" then
+				complexity = complexity + 150
+				-- price seems to have no price
+			elseif name ~= "price" then
+				complexity = complexity + M.filterComplexity
+			end
+		end
+	end
+	for _, key in ipairs({ "name", "type" }) do
+		if query[key] then
+			complexity = complexity + M.filterComplexity
+		end
+	end
+	return complexity
+end
 return M

@@ -1,0 +1,24 @@
+diff a/spec/System/TestTradeQueryGenerator_spec.lua b/spec/System/TestTradeQueryGenerator_spec.lua	(rejected hunks)
+@@ -164,7 +164,8 @@ describe("TradeQueryGenerator", function()
+ 	end)
+ 
+ 	describe("Filter prioritization", function()
+-		it("counts socket constraints against MAX_FILTERS", function()
++		it("fills the trade site complexity limit without exceeding it", function()
++			local tradeHelpers = require("Classes.TradeHelpers")
+ 			local queryGen = new("TradeQueryGenerator"):TradeQueryGenerator({ itemsTab = { items = {} } })
+ 			queryGen.modWeights = {}
+ 			for index = 1, 40 do
+@@ -193,7 +194,11 @@ describe("TradeQueryGenerator", function()
+ 			end
+ 			queryGen:FinishQuery()
+ 
+-			assert.are.equal(32, #query.stats[1].filters)
++			local complexity = tradeHelpers.getQueryComplexity(query)
++			assert.is_true(#query.stats[1].filters > 0 and #query.stats[1].filters < 40)
++			-- the exact item search still has to fit in a price filter
++			assert.is_true(complexity <= tradeHelpers.maxQueryComplexity - 5)
++			assert.is_true(complexity > tradeHelpers.maxQueryComplexity - 10)
+ 			assert.is_not_nil(query.filters.equipment_filters.filters.rune_sockets)
+ 		end)
+ 	end)
