@@ -345,7 +345,7 @@ end
 ---@param env Env
 ---@param actor Actor
 ---@param activeSkill ActiveSkill
-function calcs.offence(env, actor, activeSkill)
+function calcs.offence(env, actor, activeSkill, stopAfterCosts)
 	---@type ModDB
 	local modDB = actor.modDB
 	---@type ModDB
@@ -1899,6 +1899,9 @@ function calcs.offence(env, actor, activeSkill)
 				t_insert(breakdown[costName], s_format("= %"..(val.upfront and "d" or ".2f")..(val.percent and "%%" or ""), output[costName]))
 			end
 		end
+	end
+	if stopAfterCosts then
+		return
 	end
 	-- A trigger-source probe only needs the cost; skip the damage work for candidates that cannot pay it
 	if env.triggerSourceCost and actor == env.player and (output[env.triggerSourceCost.stat] or 0) < env.triggerSourceCost.minimum then

@@ -644,6 +644,49 @@ describe("TestSkills", function()
 		assert.are.near(1 - (-150 + maxResist) / 2 / 100, effMultWith("Hits have 50% chance to treat Enemy Monster Elemental Resistance values as inverted"), 1e-9)
 	end)
 
+	it("warns about a secondary skill without retaining a partial trigger source", function()
+		build.skillsTab:PasteSocketGroup("Fireball 1/0  1")
+		build.skillsTab:PasteSocketGroup("Arc 20/0  1")
+		build.mainSocketGroup = 1
+		build.configTab.modList:NewMod("ManaCostBase", "BASE", 100000, "Test", { type = "SkillName", skillName = "Arc" })
+		runCallback("OnFrame")
+
+		local env = build.calcsTab.mainEnv
+		local second = env.player.activeSkillList[2]
+		local id = cacheSkillUUID(second, env)
+		assert.are.same({ "Arc" }, env.player.output.ManaCostWarningList)
+		assert.is_nil(env.player.output.ManaCostWarning)
+		assert.is_nil(GlobalCache.cachedData.MAIN[id])
+		assert.are.equal(second, build.skillsTab.socketGroupList[2].displaySkillList[1])
+		build.calcsTab.calcs.buildActiveSkill(env, "MAIN", second, id)
+		local output = GlobalCache.cachedData.MAIN[id].Env.player.output
+		assert.is_true(output.ManaCost > env.player.output.ManaUnreserved)
+		assert.is_true(output.TotalDPS > 0)
+	end)
+
+	it("avoids a second environment when no socket group contributes to Full DPS", function()
+		build.skillsTab:PasteSocketGroup("Fireball 20/0  1")
+		runCallback("OnFrame")
+		local calcs = build.calcsTab.calcs
+		local init = calcs.initEnv
+		local calls = 0
+		calcs.initEnv = function(...)
+			calls = calls + 1
+			return init(...)
+		end
+		local ok, empty = pcall(calcs.calcFullDPS, build, "CALCULATOR", { })
+		calcs.initEnv = init
+		assert(ok, empty)
+		assert.are.equal(0, calls)
+		assert.are.equal(0, empty.combinedDPS)
+		assert.are.equal(0, empty.TotalDotDPS)
+		assert.are.same({ }, empty.skills)
+		build.skillsTab.socketGroupList[1].includeInFullDPS = true
+		build.buildFlag = true
+		runCallback("OnFrame")
+		assert.is_true(build.calcsTab.mainOutput.FullDPS > 0)
+	end)
+
 	it("Test cost efficiency modifiers", function()
 		-- Test Mana Cost Efficiency
 		build.skillsTab:PasteSocketGroup("Hydrosphere 1/0  1\n")
@@ -1052,5 +1095,34 @@ describe("TestSkills", function()
 		setupImbuedFireball("Taxation")
 		local gemReq = build.skillsTab.socketGroupList[1].gemList[1].reqInt
 		assert.are.equals(gemReq * 2, build.calcsTab.mainOutput.ReqInt)
+	end)
+
+	it("keeps requirement source names and displays their warnings", function()
+		build.skillsTab:PasteSocketGroup("Fireball 20/0  1")
+		runCallback("OnFrame")
+		assert.are.equal("Fireball", build.calcsTab.mainOutput.ReqIntItem)
+		assert.is_truthy(isValueInTable(build.controls.warnings.lines, "You do not meet the Intelligence requirement of Fireball"))
+
+		-- https://poedb.tw/us/Crystallised_Omniscience
+		build.itemsTab:CreateDisplayItemFromRaw([[Rarity: UNIQUE
+Crystallised Omniscience
+Onyx Amulet
+Implicits: 0
+Modifiers to Attributes instead apply to Omniscience
+Attribute Requirements can be satisfied by 25% of Omniscience]])
+		build.itemsTab:AddDisplayItem()
+		runCallback("OnFrame")
+		assert.are.equal("Fireball", build.calcsTab.mainOutput.ReqOmniItem)
+		assert.is_truthy(isValueInTable(build.controls.warnings.lines, "You do not meet the Omniscience requirement of Fireball"))
+
+		build.itemsTab:CreateDisplayItemFromRaw([[Rarity: RARE
+Requirement Test
+Vaal Regalia
+Implicits: 0]])
+		build.itemsTab:AddDisplayItem()
+		runCallback("OnFrame")
+		local itemName = "Requirement Test, Vaal Regalia"
+		assert.are.equal(itemName, build.calcsTab.mainOutput.ReqOmniItem)
+		assert.is_truthy(isValueInTable(build.controls.warnings.lines, "You do not meet the Omniscience requirement of " .. itemName))
 	end)
 end)

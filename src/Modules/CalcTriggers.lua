@@ -71,6 +71,29 @@ local function defaultComparer(env, uuid, source, triggerRate)
 	return (not source and cachedSpeed) or (cachedSpeed and cachedSpeed > (triggerRate or 0))
 end
 
+-- A cached calculator environment may already belong to another passive
+-- or the next Full DPS skill. Share only the raw cost within this override.
+local function getManaforgedCost(env, skill, sourceCache)
+	local uuid = cacheSkillUUID(skill, env)
+	if env.mode ~= "CALCULATOR" then
+		if not GlobalCache.cachedData[env.mode][uuid] then
+			calcs.buildActiveSkill(env, env.mode, skill, uuid, { uuid })
+		end
+		return GlobalCache.cachedData[env.mode][uuid].Output.ManaCostRaw or 0
+	end
+	local costs = sourceCache and sourceCache.manaforgedCosts
+	if costs and costs[uuid] then
+		return costs[uuid]
+	end
+	local output = calcs.buildActiveSkill(env, env.mode, skill, uuid, { uuid, costsOnly = true })
+	local cost = output.ManaCostRaw or 0
+	if sourceCache then
+		sourceCache.manaforgedCosts = costs or { }
+		sourceCache.manaforgedCosts[uuid] = cost
+	end
+	return cost
+end
+
 -- Identify the trigger action skill for trigger conditions, take highest Attack Per Second
 -- sourceCache holds this override's complete candidate calculations and rejected cost probes
 local function findTriggerSkill(env, skill, source, triggerRate, comparer, minimumCost, sourceCache)
@@ -82,7 +105,7 @@ local function findTriggerSkill(env, skill, source, triggerRate, comparer, minim
 		return source, triggerRate, source and cacheSkillUUID(source, env)
 	end
 	if not GlobalCache.cachedData[env.mode][uuid] or env.mode == "CALCULATOR" and not rawequal(reused, GlobalCache.cachedData[env.mode][uuid]) then
-		local rejectedOutput = calcs.buildActiveSkill(env, env.mode, skill, uuid, nil, sourceCache and minimumCost, sourceCache)
+		local rejectedOutput = calcs.buildActiveSkill(env, env.mode, skill, uuid, nil, sourceCache and minimumCost)
 		if rejectedOutput then
 			-- The probe is never published, so drop an older override's entry before a nested consumer reads it
 			GlobalCache.cachedData[env.mode][uuid] = nil
@@ -472,7 +495,7 @@ local function defaultTriggerHandler(env, config)
 
 			--Account for source unleash
 			if source and GlobalCache.cachedData[env.mode][uuid] and source.skillModList:Flag(nil, "HasSeals") and source.skillTypes[SkillType.CanRapidFire] then
-				local unleashDpsMult = GlobalCache.cachedData[env.mode][uuid].ActiveSkill.skillData.dpsMultiplier or 1
+				local unleashDpsMult = GlobalCache.cachedData[env.mode][uuid].DPSMultiplier or 1
 				trigRate = trigRate * unleashDpsMult
 				actor.mainSkill.skillFlags.HasSeals = true
 				actor.mainSkill.skillData.ignoresTickRate = true
@@ -483,7 +506,7 @@ local function defaultTriggerHandler(env, config)
 
 			--Account for skills that can hit multiple times per use
 			if source and GlobalCache.cachedData[env.mode][uuid] and source.skillPartName and source.skillPartName:match("(.*)All(.*)Projectiles(.*)") and source.skillFlags.projectile then
-				local multiHitDpsMult = GlobalCache.cachedData[env.mode][uuid].Env.player.output.ProjectileCount or 1
+				local multiHitDpsMult = GlobalCache.cachedData[env.mode][uuid].Output.ProjectileCount or 1
 				trigRate = trigRate * multiHitDpsMult
 				if breakdown then
 					t_insert(breakdown.EffectiveSourceRate, s_format("x %.2f ^8(%d projectiles hit)", multiHitDpsMult, multiHitDpsMult))
@@ -501,10 +524,10 @@ local function defaultTriggerHandler(env, config)
 
 			-- Battlemage's Cry uptime
 			if actor.mainSkill.skillData.triggeredByBattleMageCry and GlobalCache.cachedData[env.mode][uuid] and source and source.skillTypes[SkillType.Melee] then
-				local battleMageExertsCount = GlobalCache.cachedData[env.mode][uuid].Env.player.output.BattleCryExertsCount
-				local battleMageDuration = ceil_b(GlobalCache.cachedData[env.mode][uuid].Env.player.output.BattleMageCryDuration, data.misc.ServerTickTime)
-				local battleMageCastTime = GlobalCache.cachedData[env.mode][uuid].Env.player.output.BattleMageCryCastTime
-				local battleMageCooldown = ceil_b(GlobalCache.cachedData[env.mode][uuid].Env.player.output.BattleMageCryCooldown, data.misc.ServerTickTime)
+				local battleMageExertsCount = GlobalCache.cachedData[env.mode][uuid].Output.BattleCryExertsCount
+				local battleMageDuration = ceil_b(GlobalCache.cachedData[env.mode][uuid].Output.BattleMageCryDuration, data.misc.ServerTickTime)
+				local battleMageCastTime = GlobalCache.cachedData[env.mode][uuid].Output.BattleMageCryCastTime
+				local battleMageCooldown = ceil_b(GlobalCache.cachedData[env.mode][uuid].Output.BattleMageCryCooldown, data.misc.ServerTickTime)
 
 				-- Cap the number of hits that happen during the duration
 				local battleMageHits = m_max(m_min(trigRate * battleMageDuration, battleMageExertsCount), 0)
@@ -520,10 +543,10 @@ local function defaultTriggerHandler(env, config)
 
 			-- Infernal Cry uptime
 			if actor.mainSkill.activeEffect.grantedEffect.name == "Combust" and GlobalCache.cachedData[env.mode][uuid] and source and source.skillTypes[SkillType.Melee] then
-				local infernalCryExertsCount = GlobalCache.cachedData[env.mode][uuid].Env.player.output.InfernalExertsCount
-				local infernalCryDuration = ceil_b(GlobalCache.cachedData[env.mode][uuid].Env.player.output.InfernalCryDuration, data.misc.ServerTickTime)
-				local infernalCryCastTime = GlobalCache.cachedData[env.mode][uuid].Env.player.output.InfernalCryCastTime
-				local infernalCryCooldown = ceil_b(GlobalCache.cachedData[env.mode][uuid].Env.player.output.InfernalCryCooldown, data.misc.ServerTickTime)
+				local infernalCryExertsCount = GlobalCache.cachedData[env.mode][uuid].Output.InfernalExertsCount
+				local infernalCryDuration = ceil_b(GlobalCache.cachedData[env.mode][uuid].Output.InfernalCryDuration, data.misc.ServerTickTime)
+				local infernalCryCastTime = GlobalCache.cachedData[env.mode][uuid].Output.InfernalCryCastTime
+				local infernalCryCooldown = ceil_b(GlobalCache.cachedData[env.mode][uuid].Output.InfernalCryCooldown, data.misc.ServerTickTime)
 
 				-- Cap the number of hits that happen during the duration
 				local infernalCryHits = m_max(m_min(trigRate * infernalCryDuration, infernalCryExertsCount), 0)
@@ -539,14 +562,10 @@ local function defaultTriggerHandler(env, config)
 
 			-- Handling for mana spending rate for Manaforged Arrows Support
 			if actor.mainSkill.skillData.triggeredByManaforged and trigRate > 0 then
-				local triggeredUUID = cacheSkillUUID(actor.mainSkill, env)
-				if not GlobalCache.cachedData[env.mode][triggeredUUID] then
-					calcs.buildActiveSkill(env, env.mode, actor.mainSkill, triggeredUUID, {triggeredUUID})
-				end
-				local triggeredManaCost = GlobalCache.cachedData[env.mode][triggeredUUID].Env.player.output.ManaCostRaw or 0
+				local triggeredManaCost = getManaforgedCost(env, actor.mainSkill, sourceCache)
 				if triggeredManaCost > 0 then
 					local manaSpentThreshold = triggeredManaCost * actor.mainSkill.skillData.ManaForgedArrowsPercentThreshold
-					local sourceManaCost = GlobalCache.cachedData[env.mode][uuid].Env.player.output.ManaCostRaw or 0
+					local sourceManaCost = GlobalCache.cachedData[env.mode][uuid].Output.ManaCostRaw or 0
 					if sourceManaCost > 0 then
 						if breakdown then
 							breakdown.EffectiveSourceRate = {
@@ -604,9 +623,9 @@ local function defaultTriggerHandler(env, config)
 				output.TriggerRateCap = 1 / actionCooldownTickRounded
 			end
 			if config.triggerName == "Doom Blast" and env.build.configTab.input["doomBlastSource"] == "expiration" then
-				local expirationRate = 1 / GlobalCache.cachedData[env.mode][uuid].Env.player.output.Duration
+				local expirationRate = 1 / GlobalCache.cachedData[env.mode][uuid].Output.Duration
 				if breakdown and breakdown.EffectiveSourceRate then
-						breakdown.EffectiveSourceRate[1] = s_format("1 / %.2f ^8(source curse duration)", GlobalCache.cachedData[env.mode][uuid].Env.player.output.Duration)
+						breakdown.EffectiveSourceRate[1] = s_format("1 / %.2f ^8(source curse duration)", GlobalCache.cachedData[env.mode][uuid].Output.Duration)
 				end
 				if expirationRate > trigRate then
 					env.player.modDB:NewMod("UsesCurseOverlaps", "FLAG", true, "Config")
@@ -754,8 +773,8 @@ local function defaultTriggerHandler(env, config)
 					if sourceHitChance ~= 100 then
 						-- Some skills hit with both weapons at the same time. Each weapon rolls accuracy and crit independently
 						if source and env.player.weaponData1.type and env.player.weaponData2.type and source.skillData.doubleHitsWhenDualWielding then
-							local mainHandHit = GlobalCache.cachedData[env.mode][uuid].Env.player.output.MainHand.HitChance
-							local offHandHit = GlobalCache.cachedData[env.mode][uuid].Env.player.output.OffHand.HitChance
+							local mainHandHit = GlobalCache.cachedData[env.mode][uuid].Output.MainHand.HitChance
+							local offHandHit = GlobalCache.cachedData[env.mode][uuid].Output.OffHand.HitChance
 							local bothHit = mainHandHit * offHandHit / 100
 							local mainHandMiss = (100 - mainHandHit)
 							local offHandMiss = (100 - offHandHit)
@@ -772,15 +791,15 @@ local function defaultTriggerHandler(env, config)
 						end
 					end
 					if actor.mainSkill.skillData.triggerOnCrit then
-						local onCritChance = actor.mainSkill.skillData.chanceToTriggerOnCrit or (GlobalCache.cachedData[env.mode][uuid] and GlobalCache.cachedData[env.mode][uuid].Env.player.mainSkill.skillData.chanceToTriggerOnCrit)
+						local onCritChance = actor.mainSkill.skillData.chanceToTriggerOnCrit or (GlobalCache.cachedData[env.mode][uuid] and GlobalCache.cachedData[env.mode][uuid].ChanceToTriggerOnCrit)
 						config.triggerChance = config.triggerChance or actor.mainSkill.skillData.chanceToTriggerOnCrit or onCritChance
 
 						local sourceCritChance = GlobalCache.cachedData[env.mode][uuid].CritChance or 0
 						if sourceCritChance ~= 100 then
 							-- Some skills hit with both weapons at the same time. Each weapon rolls accuracy and crit independently
 							if source and env.player.weaponData1.type and env.player.weaponData2.type and source.skillData.doubleHitsWhenDualWielding then
-								local mainHandCrit = GlobalCache.cachedData[env.mode][uuid].Env.player.output.MainHand.CritChance
-								local offHandCrit = GlobalCache.cachedData[env.mode][uuid].Env.player.output.OffHand.CritChance
+								local mainHandCrit = GlobalCache.cachedData[env.mode][uuid].Output.MainHand.CritChance
+								local offHandCrit = GlobalCache.cachedData[env.mode][uuid].Output.OffHand.CritChance
 								local bothHit = mainHandCrit * offHandCrit / 100
 								local mainHandMiss = (100 - mainHandCrit)
 								local offHandMiss = (100 - offHandCrit)
@@ -1325,11 +1344,11 @@ local configTable = {
 		if not GlobalCache.cachedData[env.mode][uuid] or env.mode == "CALCULATOR" then
 			calcs.buildActiveSkill(env, env.mode, env.player.mainSkill, uuid, {uuid})
 		end
-		env.player.mainSkill.skillData.triggerRateCapOverride = 1 / GlobalCache.cachedData[env.mode][uuid].Env.player.output.Duration
+		env.player.mainSkill.skillData.triggerRateCapOverride = 1 / GlobalCache.cachedData[env.mode][uuid].Output.Duration
 		if env.player.breakdown then
 			env.player.breakdown.SkillTriggerRate = {
 				s_format("Shattershard uses duration as pseudo cooldown"),
-				s_format("1 / %.2f ^8(Shattershard duration)", GlobalCache.cachedData[env.mode][uuid].Env.player.output.Duration),
+				s_format("1 / %.2f ^8(Shattershard duration)", GlobalCache.cachedData[env.mode][uuid].Output.Duration),
 				s_format("= %.2f ^8per second", env.player.mainSkill.skillData.triggerRateCapOverride),
 			}
 		end
@@ -1340,7 +1359,7 @@ local configTable = {
 			return {triggerSkillCond = function(env, skill)	return skill.skillTypes[SkillType.Melee] end,
 					comparer = function(env, uuid, source, triggerRate)
 						-- Skills with no uptime ratio are not exerted by battlemage so should not be considered.
-						local uptimeRatio = GlobalCache.cachedData[env.mode][uuid].Env.player.output.BattlemageUpTimeRatio
+						local uptimeRatio = GlobalCache.cachedData[env.mode][uuid].Output.BattlemageUpTimeRatio
 						return defaultComparer(env, uuid, source, triggerRate) and uptimeRatio
 					end,
 					triggeredSkillCond = function(env, skill) return skill.skillData.triggeredByBattleMageCry and slotMatch(env, skill) end}
@@ -1376,7 +1395,7 @@ local configTable = {
 		return {triggerSkillCond = function(env, skill)	return skill.skillTypes[SkillType.Melee] end,
 				comparer = function(env, uuid, source, triggerRate)
 					-- Skills with no uptime ratio are not exerted by infernal cry so should not be considered.
-					local uptimeRatio = GlobalCache.cachedData[env.mode][uuid].Env.player.output.InfernalUpTimeRatio
+					local uptimeRatio = GlobalCache.cachedData[env.mode][uuid].Output.InfernalUpTimeRatio
 					return defaultComparer(env, uuid, source, triggerRate) and uptimeRatio
 				end,}
 	end,
@@ -1482,10 +1501,10 @@ local configTable = {
 						if not GlobalCache.cachedData[env.mode][uuid] or env.mode == "CALCULATOR" then
 							calcs.buildActiveSkill(env, env.mode, skill, uuid)
 						end
-						local cachedSpeed = GlobalCache.cachedData[env.mode][uuid].Env.player.output.HitSpeed
+						local cachedSpeed = GlobalCache.cachedData[env.mode][uuid].Output.HitSpeed
 						if (skill.skillFlags and not skill.skillFlags.disable) and (skill.skillCfg and not skill.skillCfg.skillCond["usedByMirage"]) and not skill.skillTypes[SkillType.OtherThingUsesSkill] and ((not source and cachedSpeed) or (cachedSpeed and cachedSpeed > (trigRate or 0))) then
 							trigRate = cachedSpeed
-							env.player.output.ChannelTimeToTrigger = GlobalCache.cachedData[env.mode][uuid].Env.player.output.HitTime
+							env.player.output.ChannelTimeToTrigger = GlobalCache.cachedData[env.mode][uuid].Output.HitTime
 							source = skill
 						end
 					end
@@ -1503,7 +1522,7 @@ local configTable = {
 	["avenging flame"]  = function(env)
 		return {triggerSkillCond = function(env, skill) return skill.skillFlags.totem and slotMatch(env, skill) end,
 				comparer = function(env, uuid, source, currentTotemLife)
-					local totemLife = GlobalCache.cachedData[env.mode][uuid].Env.player.output.TotemLife
+					local totemLife = GlobalCache.cachedData[env.mode][uuid].Output.TotemLife
 					return (not source and totemLife) or (totemLife and totemLife > (currentTotemLife or 0))
 				end,
 				ignoreSourceRate = true}

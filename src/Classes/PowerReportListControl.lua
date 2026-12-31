@@ -30,36 +30,63 @@ function PowerReportListClass:PowerReportListControl(anchor, rect, nodeSelectCal
 	self.allocated = false
 	self.label = "Building Tree..."
 	
+	local function filterChanged()
+		self.sortColumn = 3 -- Sort by power
+		if self.onFilter then
+			self.onFilter()
+		else
+			self:ReList()
+			self:ReSort(3)
+		end
+	end
 	self.controls.filterSelect = new("DropDownControl"):DropDownControl({"BOTTOMRIGHT", self, "TOPRIGHT"}, {0, -2, 200, 20},
 		{ "Show Unallocated", "Show Unallocated & Clusters", "Show Allocated" },
 		function(index, value)
 			self.showClusters = index == 2
 			self.allocated = index == 3
-			self:ReList()
-			self:ReSort(3) -- Sort by power
+			filterChanged()
 		end)
 	self.controls.masteryCheck = new("CheckBoxControl"):CheckBoxControl({"RIGHT", self.controls.filterSelect, "LEFT"}, {-120, 0, 18}, "Show Masteries:", function(state)
 		self.showMasteries = state
-		self:ReList()
-		self:ReSort(3) -- Sort by power
+		filterChanged()
 	end, nil, true)
 	return self
 end
 
-function PowerReportListClass:SetReport(stat, report)
+function PowerReportListClass:SetReport(stat, report, formatPower, pathScoresReady)
+	if self.reportStat ~= stat then
+		self.sortColumn = nil
+		self.reportStat = stat
+	end
+	self.pathScoresReady = pathScoresReady ~= false
+	self.colList[5].label = self.pathScoresReady and "Per Point" or "Calc. Per Point"
 	self.powerColumn.label = stat and stat.label or ""
 	self.originalList = report or {}
+	self.formatPower = formatPower
 
 	if stat and stat.stat then
 		self.label = report and "Click to focus node on tree" or "Building Tree..."
+		if report and not self.pathScoresReady then
+			self.label = "Click Calc. Per Point to calculate paths"
+		end
 	else
 		self.label = "^7\""..self.powerColumn.label.."\" not supported.  Select a specific stat from the dropdown."
 	end
 
 	self:ReList()
+	if report and self.sortColumn and (self.sortColumn ~= 5 or self.pathScoresReady) then
+		self:ReSort(self.sortColumn)
+	end
 end
 
 function PowerReportListClass:ReSort(colIndex)
+	self.sortColumn = colIndex
+	if colIndex == 5 and self.pathScoresReady == false then
+		if self.requestPathPower then
+			self.requestPathPower()
+		end
+		return
+	end
 	-- Reverse power sort for allocated because it uses negative numbers
 	local compare = self.allocated and 
 		function(a, b) return a < b end
@@ -132,11 +159,19 @@ function PowerReportListClass:OnSelClick(index, report, doubleClick)
 end
 
 function PowerReportListClass:GetRowValue(column, index, report)
+	if column == 3 then
+		report.powerStr = report.powerStr or (self.formatPower and self.formatPower(report.power))
+		return report.powerStr or ""
+	elseif column == 5 then
+		if self.pathScoresReady == false then
+			return "--"
+		end
+		report.pathPowerStr = report.pathPowerStr or (self.formatPower and self.formatPower(report.pathPower))
+		return report.pathPowerStr or ""
+	end
 	return column == 1 and report.type
 		or column == 2 and report.name
-		or column == 3 and report.powerStr
 		or column == 4 and (report.pathDist == 1000 and "Anoint" or report.pathDist)
-		or column == 5 and report.pathPowerStr
 		or ""
 end
 

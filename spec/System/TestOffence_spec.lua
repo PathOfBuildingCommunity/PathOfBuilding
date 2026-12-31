@@ -445,4 +445,35 @@ describe("TestOffence", function()
 		-- "Buff grants 10% increased Attack Speed" at 20% quality: (1 + 1 + 0.1) / (1 + 1)
 		assertNearRelative(1.05, attackSpeed(20) / attackSpeed(0), 0.0001)
 	end)
+
+	it("applies the quiver bonus of Widowhail to clones after another skill in Full DPS", function()
+		build.itemsTab:CreateDisplayItemFromRaw([[Rarity: UNIQUE
+Widowhail
+Crude Bow
+200% increased bonuses gained from Equipped Quiver]])
+		build.itemsTab:AddDisplayItem()
+		build.itemsTab:CreateDisplayItemFromRaw([[Rarity: RARE
+Test Quiver
+Broadhead Arrow Quiver
+Adds 50 to 100 Physical Damage to Attacks]])
+		build.itemsTab:AddDisplayItem()
+		build.skillsTab:PasteSocketGroup("Fireball 20/0  1")
+		build.skillsTab:PasteSocketGroup("Blink Arrow 20/0  1")
+		local fireball, blinkArrow = build.skillsTab.socketGroupList[1], build.skillsTab.socketGroupList[2]
+		local function cloneDPS()
+			build.buildFlag = true
+			runCallback("OnFrame")
+			for _, skill in ipairs(build.calcsTab.mainOutput.SkillDPS) do
+				if skill.name == "Blink Arrow" then
+					return skill.dps
+				end
+			end
+		end
+
+		blinkArrow.includeInFullDPS = true
+		local alone = cloneDPS()
+		fireball.includeInFullDPS = true
+		assert.is_true(alone > 0)
+		assert.near(alone, cloneDPS(), 0.000001)
+	end)
 end)
