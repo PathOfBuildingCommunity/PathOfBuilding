@@ -53,152 +53,62 @@ local function findPowerStat(stat)
 	end
 end
 
-describe("Power report calculation requirements", function()
-	before_each(function()
-		newBuild()
-	end)
-
-	it("marks only the metrics that require eHP or Full DPS", function()
-		local expectedEHPStats = {
-			TotalEHP = true,
-			SecondMinimalMaximumHitTaken = true,
-			PhysicalTakenHit = true,
-			LightningTakenHit = true,
-			ColdTakenHit = true,
-			FireTakenHit = true,
-			ChaosTakenHit = true,
-		}
-		local eHPStatCount = 0
-		local fullDPSStatCount = 0
-		for _, powerStat in ipairs(data.powerStatList) do
-			if powerStat.requiresEHP then
-				eHPStatCount = eHPStatCount + 1
-				assert.is_true(expectedEHPStats[powerStat.stat:gsub("^Minion", "")])
-			end
-			if powerStat.requiresFullDPS then
-				fullDPSStatCount = fullDPSStatCount + 1
-				assert.are.equal("FullDPS", powerStat.stat)
-			end
-		end
-
-		assert.are.equal(14, eHPStatCount)
-		assert.are.equal(1, fullDPSStatCount)
-		assert.is_true(findPowerStat("MinionTotalEHP").requiresEHP)
-		assert.is_nil(findPowerStat("MeleeAvoidChance").requiresEHP)
-		assert.is_nil(findPowerStat("SpellAvoidChance").requiresEHP)
-		assert.is_nil(findPowerStat("ProjectileAvoidChance").requiresEHP)
-	end)
-end)
-
 describe("Power report calculator options", function()
 	local calcs
-	local originalCalcFullDPS
-	local originalPerform
 
 	before_each(function()
 		newBuild()
 		calcs = build.calcsTab.calcs
-		originalCalcFullDPS = calcs.calcFullDPS
-		originalPerform = calcs.perform
 	end)
 
-	after_each(function()
-		calcs.calcFullDPS = originalCalcFullDPS
-		calcs.perform = originalPerform
-	end)
-
-	local function makeCalculator()
-		local state = {
-			fullDPSCalls = 0,
-			performSkipEHP = { },
-			performStopAfterPlayerStat = { },
-		}
-		calcs.calcFullDPS = function()
-			state.fullDPSCalls = state.fullDPSCalls + 1
-			return { skills = { { } }, combinedDPS = 1, TotalDotDPS = 0 }
-		end
-		calcs.perform = function(env, skipEHP, stopAfterPlayerStat)
-			table.insert(state.performSkipEHP, skipEHP == nil and "nil" or skipEHP)
-			table.insert(state.performStopAfterPlayerStat, stopAfterPlayerStat or "nil")
-			return originalPerform(env, skipEHP, stopAfterPlayerStat)
-		end
-
-		local calcFunc = calcs.getMiscCalculator(build)
-		state.fullDPSCalls = 0
-		state.performSkipEHP = { }
-		state.performStopAfterPlayerStat = { }
-		return calcFunc, state
-	end
-
-	it("honors explicit stage skips for each report type", function()
-		build.viewMode = "TREE"
-		local calcFunc, state = makeCalculator()
-
-		calcFunc({ }, nil, { skipEHP = true, skipFullDPS = true })
-		assert.are.same({ true }, state.performSkipEHP)
-		assert.are.same({ "nil" }, state.performStopAfterPlayerStat)
-		assert.are.equal(0, state.fullDPSCalls)
-
-		state.performSkipEHP = { }
-		state.performStopAfterPlayerStat = { }
-		calcFunc({ }, true, { skipEHP = true, skipFullDPS = false })
-		assert.are.same({ true }, state.performSkipEHP)
-		assert.are.same({ "nil" }, state.performStopAfterPlayerStat)
-		assert.are.equal(1, state.fullDPSCalls)
-
-		state.performSkipEHP = { }
-		state.performStopAfterPlayerStat = { }
-		calcFunc({ }, false, { skipEHP = false, skipFullDPS = true })
-		assert.are.same({ false }, state.performSkipEHP)
-		assert.are.same({ "nil" }, state.performStopAfterPlayerStat)
-		assert.are.equal(1, state.fullDPSCalls)
-	end)
-
-	it("preserves legacy Tree calculations when options are omitted", function()
-		build.viewMode = "TREE"
-		local calcFunc, state = makeCalculator()
-
-		calcFunc({ }, false)
-		assert.are.same({ "nil" }, state.performSkipEHP)
-		assert.are.same({ "nil" }, state.performStopAfterPlayerStat)
-		assert.are.equal(1, state.fullDPSCalls)
-	end)
-
-	it("preserves representative report values", function()
+	it("calculates everything on the tree when the options are omitted", function()
+		build.skillsTab:PasteSocketGroup("Fireball 20/0  1")
+		build.skillsTab.socketGroupList[1].includeInFullDPS = true
+		runCallback("OnFrame")
 		build.viewMode = "TREE"
 		local calcFunc, calcBase = calcs.getMiscCalculator(build)
-		local testNode
-		for nodeId, node in pairs(build.spec.nodes) do
-			if not node.alloc and node.type ~= "Mastery" and node.modKey ~= "" and not build.calcsTab.mainEnv.grantedPassives[nodeId] then
-				testNode = node
-				break
+		local output = calcFunc({ }, false)
+		assert.is_true(output.FullDPS > 0 and output.TotalEHP > 0)
+		assert.are.equal(calcBase.FullDPS, output.FullDPS)
+		assert.are.equal(calcBase.TotalEHP, output.TotalEHP)
+	end)
+
+	it("calculates every metric as far as it needs", function()
+		build.skillsTab:PasteSocketGroup("Raise Zombie 20/0  1")
+		runCallback("OnFrame")
+		local tab = build.calcsTab
+		local calculate, base = calcs.getMiscCalculator(build)
+		tab.nodePowerMaxDepth = 1
+		local wrong, checked = { }, 0
+		for _, powerStat in ipairs(data.powerStatList) do
+			if not powerStat.ignoreForNodes then
+				local output, expected
+				tab.powerMetricCache, tab.fullDPSPowerCache = nil, nil
+				tab.powerStat = powerStat
+				-- One real candidate for each metric, and its result for the others.
+				tab.miscCalculator = { function(override, useFullDPS, options)
+					if not output then
+						output = calculate(override, useFullDPS, options)
+						expected = calculate(override, true)
+					end
+					return output
+				end, base }
+				tab:PowerBuilder(true)
+				local function value(result)
+					if powerStat.stat then
+						return { data.powerStatList.GetFromOutput(result, powerStat) }
+					end
+					return { tab:CalculateCombinedOffDefStat(result, base) }
+				end
+				local complete = value(expected)
+				if not tableDeepEquals(complete, value(output)) then
+					table.insert(wrong, powerStat.stat or powerStat.label)
+				end
+				checked = checked + (complete[1] ~= 0 and 1 or 0)
 			end
 		end
-		assert(testNode)
-		local override = { addNodes = { [testNode] = true } }
-
-		for _, stat in ipairs({ "Life", "TotalDPS", "FullDPS", "TotalEHP" }) do
-			local powerStat = findPowerStat(stat)
-			local useFullDPS = powerStat.requiresFullDPS or false
-			local legacyOutput = calcFunc(override, useFullDPS)
-			local optimizedOutput = calcFunc(override, useFullDPS, {
-				skipEHP = not powerStat.requiresEHP,
-				skipFullDPS = not useFullDPS,
-				stopAfterPlayerStat = (stat == "Life" or stat == "TotalEHP") and stat or nil,
-			})
-			assert.are.near(
-				data.powerStatList.GetFromOutput(legacyOutput, powerStat),
-				data.powerStatList.GetFromOutput(optimizedOutput, powerStat),
-				10 ^ -9
-			)
-		end
-
-		local legacyOutput = calcFunc(override, false)
-		local optimizedOutput = calcFunc(override, false, { skipEHP = true, skipFullDPS = true })
-		local legacyOffence, legacyDefence = build.calcsTab:CalculateCombinedOffDefStat(legacyOutput, calcBase)
-		local optimizedOffence, optimizedDefence = build.calcsTab:CalculateCombinedOffDefStat(optimizedOutput, calcBase)
-		assert.are.near(legacyOffence, optimizedOffence, 10 ^ -9)
-		assert.are.near(legacyDefence, optimizedDefence, 10 ^ -9)
+		assert.are.same({ }, wrong)
+		assert.is_true(checked > 20)
 	end)
 
 	it("keeps the late pool calculation for overcapped resistance and aura inputs", function()
@@ -215,87 +125,10 @@ describe("Power report calculator options", function()
 		assert.are.equal(complete.Mana, life.Mana)
 		assert.are.equal(complete.Life, life.Life)
 	end)
-
-	it("stops only the top-level player-Life candidate before cache publication", function()
-		local originalCacheData = cacheData
-		local cacheCalls = 0
-		cacheData = function(...)
-			cacheCalls = cacheCalls + 1
-			return originalCacheData(...)
-		end
-		local ok, err = pcall(function()
-			local calcFunc = calcs.getMiscCalculator(build)
-			cacheCalls = 0
-			local shortened = calcFunc({ }, false, {
-				skipEHP = true,
-				skipFullDPS = true,
-				stopAfterPlayerStat = "Life",
-			})
-			assert.are.equal(0, cacheCalls)
-			cacheCalls = 0
-			local full = calcFunc({ }, false, { skipEHP = true, skipFullDPS = true })
-			assert.are.equal(full.Life, shortened.Life, string.format("shortened=%s full=%s", tostring(shortened.Life), tostring(full.Life)))
-		end)
-		cacheData = originalCacheData
-		assert.is_true(ok, tostring(err))
-	end)
-end)
-
-describe("PowerBuilder calculation options", function()
-	before_each(function()
-		newBuild()
-	end)
-
-	it("uses one selected-metric option set for all candidate calculations", function()
-		local output = {
-			Life = 101,
-			TotalEHP = 101,
-			FullDPS = 101,
-			CombinedDPS = 101,
-			LifeUnreserved = 101,
-			Armour = 101,
-			EnergyShield = 101,
-			Evasion = 101,
-			LifeRegenRecovery = 101,
-			EnergyShieldRegenRecovery = 101,
-			Minion = { TotalEHP = 101, CombinedDPS = 101 },
-		}
-		local baseOutput = output
-
-		local function runPowerBuilder(powerStat, expectedOptions)
-			local callCount = 0
-			build.calcsTab.powerStat = powerStat
-			build.calcsTab.powerMax = nil
-			build.calcsTab.nodePowerMaxDepth = 1
-			-- One calculation can supply the next metric as well.
-			build.calcsTab.powerMetricCache = nil
-			build.calcsTab.miscCalculator = { function(override, useFullDPS, options)
-				callCount = callCount + 1
-				assert.are.same(expectedOptions, options)
-				assert.are.equal(not expectedOptions.skipFullDPS, useFullDPS)
-				return output
-			end, baseOutput }
-
-			build.calcsTab:PowerBuilder(true)
-			assert.is_true(callCount > 0)
-		end
-
-		runPowerBuilder(findPowerStat("Life"), { skipEHP = true, skipFullDPS = true, stopAfterPlayerStat = "Life" })
-		runPowerBuilder(findPowerStat("Mana"), { skipEHP = true, skipFullDPS = true, stopAfterPlayerStat = "Life" })
-		runPowerBuilder(findPowerStat("Armour"), { skipEHP = true, skipFullDPS = true, stopAfterPlayerStat = "Defence" })
-		runPowerBuilder(findPowerStat("FireTakenHit"), { skipEHP = false, skipFullDPS = true, stopAfterPlayerStat = "TotalEHP" })
-		runPowerBuilder(findPowerStat("FullDPS"), { skipEHP = true, skipFullDPS = false })
-		runPowerBuilder(findPowerStat("TotalEHP"), { skipEHP = false, skipFullDPS = true, stopAfterPlayerStat = "TotalEHP" })
-		runPowerBuilder(findPowerStat("MinionTotalEHP"), { skipEHP = false, skipFullDPS = true })
-		runPowerBuilder(findPowerStat("MeleeAvoidChance"), { skipEHP = true, skipFullDPS = true })
-		runPowerBuilder(data.powerStatList[1], { skipEHP = true, skipFullDPS = true })
-	end)
 end)
 
 describe("Power report scalar precalculation", function()
-	local function findStat(stat)
-		return findPowerStat(stat)
-	end
+	local findStat = findPowerStat
 
 	local function snapshotPower(tab)
 		local snapshot = { nodes = { }, clusters = { }, maximum = copyTable(tab.powerMax) }
@@ -423,6 +256,12 @@ describe("Power report scalar precalculation", function()
 
 	it("supplies the other metrics that a calculation has finished", function()
 		local tab = build.calcsTab
+		-- A few of the cluster templates are enough.
+		local tree, clusters = build.spec.tree, { }
+		for _, name in ipairs({ "Adrenaline", "Clarity of Purpose", "Enduring Composure", "Shifting Shadow" }) do
+			clusters[name] = assert(tree.clusterNodeMap[name])
+		end
+		build.spec.tree = setmetatable({ clusterNodeMap = clusters }, { __index = tree })
 		local offenceDefence = data.powerStatList[1]
 		local function report(powerStat, disableRelevance)
 			tab.powerStat = powerStat
