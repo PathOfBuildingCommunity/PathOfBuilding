@@ -7,7 +7,6 @@ local band = bit.band
 ---@class CalcQueryObserver
 ---@field active boolean
 ---@field recorded boolean?
----@field queries table<string, boolean> Every modifier name that was looked up.
 ---@field nodes table
 ---@field candidates table Candidate passives by score key.
 ---@field entries table Their modifiers by name.
@@ -18,7 +17,7 @@ local observer = { }
 observer.__index = observer
 
 function calcs.newQueryObserver()
-	return setmetatable({ active = true, queries = { }, nodes = { }, candidates = { }, entries = { } }, observer)
+	return setmetatable({ active = true, nodes = { }, candidates = { }, entries = { } }, observer)
 end
 
 local function addEntry(self, candidate, mod, onEnemy)
@@ -116,7 +115,6 @@ function observer:Query(store, cfg, modType, flags, keywordFlags, source, ...)
 	for i = 1, select("#", ...) do
 		local name = select(i, ...)
 		if name then
-			self.queries[name] = true
 			local entries = store ~= false and not self.inPassive and self.entries[name]
 			for j = 1, entries and #entries or 0 do
 				local entry = entries[j]

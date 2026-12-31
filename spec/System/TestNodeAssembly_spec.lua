@@ -45,8 +45,12 @@ describe("Node modifier assembly", function()
 		assert.are.equal(10, plain:Sum("BASE", nil, "Dex"))
 		assert.are.equal(20, scaled:Sum("BASE", nil, "Dex"))
 		env.queryObserver = calcs.newQueryObserver()
+		local queries = { }
+		env.queryObserver.Query = function(_, _, _, _, _, _, _, name)
+			queries[name or ""] = true
+		end
 		local observed = calcs.buildModListForNodeList(env, env.allocNodes)
-		assert.is_not_nil(env.queryObserver.queries.PassiveSkillEffect)
+		assert.is_true(queries.PassiveSkillEffect)
 		assert.are.equal(20, observed:Sum("BASE", nil, "Dex"))
 		assert.are.equal(10, node.modList[1].value)
 	end)

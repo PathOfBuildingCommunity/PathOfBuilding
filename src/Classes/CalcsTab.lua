@@ -1010,7 +1010,6 @@ function CalcsTabClass:PowerBuilder(disableRelevance, reportGeneration, list, re
 	self.powerMax = newPowerMax
 	self.powerPathScoresReady = not useFullDPS or paths == true
 	self.powerBuilderInitialized = true
-	-- ConPrintf("Power Build time: %d ms", GetTime() - timer_start)
 end
 
 function CalcsTabClass:CalculatePowerStat(selection, original, modified)

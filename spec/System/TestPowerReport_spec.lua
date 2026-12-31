@@ -883,9 +883,22 @@ describe("Power report relevance", function()
 		runCallback("OnFrame")
 	end)
 
+	-- Collects the name of every modifier that the observer sees.
+	local function recordQueries(observer)
+		local queries, query = { }, observer.Query
+		observer.Query = function(self, store, cfg, modType, flags, keywordFlags, source, ...)
+			for i = 1, self.active and select("#", ...) or 0 do
+				queries[select(i, ...) or ""] = true
+			end
+			return query(self, store, cfg, modType, flags, keywordFlags, source, ...)
+		end
+		return queries
+	end
+
 	it("records absent public queries and seals inherited observers", function()
 		local calcs = build.calcsTab.calcs
 		local observation = calcs.newQueryObserver()
+		local queries = recordQueries(observation)
 		local parent = new("ModDB"):ModDB(nil, observation)
 		local child = new("ModList"):ModList(parent)
 		child:Sum("BASE", nil, "Absent", nil)
@@ -896,11 +909,11 @@ describe("Power report relevance", function()
 		child:Tabulate(nil, nil, "WildcardAbsent")
 		parent:HasMod("INC", nil, "HasAbsent")
 		for _, name in ipairs({ "Absent", "MoreAbsent", "FlagAbsent", "OverrideAbsent", "ListAbsent", "WildcardAbsent", "HasAbsent" }) do
-			assert.is_not_nil(observation.queries[name])
+			assert.is_true(queries[name])
 		end
 		observation:Seal()
 		child:Sum("BASE", nil, "AfterSeal")
-		assert.is_nil(observation.queries.AfterSeal)
+		assert.is_nil(queries.AfterSeal)
 	end)
 
 	local function assertReportParity()
@@ -929,6 +942,7 @@ describe("Power report relevance", function()
 		local calcs = build.calcsTab.calcs
 		local calc = calcs.getMiscCalculator(build)
 		local observation = calcs.newQueryObserver()
+		local queries = recordQueries(observation)
 		local originals, missing = { }, { }
 		local observed = 0
 		for _, className in ipairs({ "ModDB", "ModList" }) do
@@ -957,12 +971,12 @@ describe("Power report relevance", function()
 		assert.are.equal(0, #failures, table.concat(failures, "\n"))
 		assert.is_true(observed > 0)
 		assert.is_true(observation.recorded)
-		assert.is_not_nil(observation.queries.Dex)
+		assert.is_true(queries.Dex)
 		observation:Seal()
-		local queries = copyTable(observation.queries)
+		local recorded = copyTable(queries)
 		calc({ }, false, { skipEHP = false, skipFullDPS = false })
-		assert.same(queries, observation.queries)
-		return observation
+		assert.same(recorded, queries)
+		return queries
 	end
 
 	it("audits every queried store during a recording and isolates the next execution", function()
@@ -975,8 +989,7 @@ describe("Power report relevance", function()
 		build.buildFlag = true
 		runCallback("OnFrame")
 		assert.is_not_nil(build.calcsTab.mainOutput.Minion)
-		local observation = auditedRecording()
-		assert.is_not_nil(observation.queries.Damage)
+		assert.is_true(auditedRecording().Damage)
 		assertReportParity()
 	end)
 
@@ -987,8 +1000,7 @@ describe("Power report relevance", function()
 		build.skillsTab:PasteSocketGroup("Rain of Arrows 20/0  1")
 		runCallback("OnFrame")
 		assert.is_not_nil(build.calcsTab.mainOutput.SkillTriggerRate)
-		local observation = auditedRecording()
-		assert.is_not_nil(observation.queries.ManaCost)
+		assert.is_true(auditedRecording().ManaCost)
 		assertReportParity()
 	end)
 
@@ -1005,8 +1017,7 @@ describe("Power report relevance", function()
 		build.buildFlag = true
 		runCallback("OnFrame")
 		assert.are.equal("UniqueMirageWarriors", build.skillsTab.socketGroupList[build.mainSocketGroup].gemList[1].skillId)
-		local observation = auditedRecording()
-		assert.is_not_nil(observation.queries.PhysicalDamage)
+		assert.is_true(auditedRecording().PhysicalDamage)
 		local calc, base = build.calcsTab:GetMiscCalculator()
 		local node = { id = -1, type = "Normal", modList = new("ModList"):ModList() }
 		node.modList:NewMod("PhysicalDamage", "INC", 100, "Tree:-1")
