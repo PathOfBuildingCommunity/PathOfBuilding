@@ -1,4 +1,4 @@
--- Run from src with LuaJIT. See docs/powerReport.md for inputs and measurement boundaries.
+-- Run from src with LuaJIT. See docs/powerReport.md for the inputs.
 local input, depth, mode, metric, output = ...
 assert(input, "Expected a build XML path, multi, minion or trigger")
 depth, mode, metric, output = depth or "3", mode or "steps", metric or "FullDPS", output or "counts"
