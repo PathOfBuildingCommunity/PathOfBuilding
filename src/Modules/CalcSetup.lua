@@ -432,31 +432,6 @@ local function getDirectNodeScale(env, node)
 	return 1 + inc / 100
 end
 
--- A report repeatedly scales the same allocated passives. Only share plain
--- numeric records. Tags and nested values may be updated during evaluation.
-local function addScaledPassive(env, dest, node, scale)
-	local cache = env.reportCache
-	if not cache or scale == 1 or env.spec.allocNodes[node.id] ~= node then
-		dest:ScaleAddList(node.modList, scale)
-		return
-	end
-	cache.scaledPassives = cache.scaledPassives or { }
-	local scaled = cache.scaledPassives[node.modList]
-	if not scaled or scaled.scale ~= scale then
-		for _, mod in ipairs(node.modList) do
-			if mod[1] or type(mod.value) ~= "number" then
-				dest:ScaleAddList(node.modList, scale)
-				return
-			end
-		end
-		scaled = calcs.createModList()
-		scaled.scale = scale
-		scaled:ScaleAddList(node.modList, scale)
-		cache.scaledPassives[node.modList] = scaled
-	end
-	dest:AddList(scaled)
-end
-
 -- Build list of modifiers from the listed tree nodes
 function calcs.buildModListForNodeList(env, nodeList, finishJewels)
 	-- Initialise radius jewels
@@ -482,7 +457,7 @@ function calcs.buildModListForNodeList(env, nodeList, finishJewels)
 			-- Merge into the aggregate directly. Keep the node's list
 			-- independent and discard skills left over from previous calculations.
 			node.grantedSkills = wipeTable(node.grantedSkills)
-			addScaledPassive(env, modList, node, scale)
+			modList:ScaleAddList(node.modList, scale)
 		else
 			local nodeModList, explode = calcs.buildModListForNode(env, node, scratch)
 			t_insert(explodeSources, explode)
@@ -621,30 +596,18 @@ local function hasOnlySlotProperties(db)
 	return true
 end
 
-local function matchesGem(gem, keyword, matches)
-	if not matches or not keyword then
-		return calcLib.gemIsType(gem, keyword, true)
-	end
-	local match = matches[keyword]
-	if match == nil then
-		match = not not calcLib.gemIsType(gem, keyword, true)
-		matches[keyword] = match
-	end
-	return match
-end
-
-local function applyGemMods(effect, modList, matches, trackSources)
+local function applyGemMods(effect, modList, trackSources)
 	for _, mod in ipairs(modList) do
 		local match = true
 		local value = mod.value
 		if value.keywordList then
 			for _, keyword in ipairs(value.keywordList) do
-				if not matchesGem(effect.gemData, keyword, matches) then
+				if not calcLib.gemIsType(effect.gemData, keyword, true) then
 					match = false
 					break
 				end
 			end
-		elseif not matchesGem(effect.gemData, value.keyword, matches) then
+		elseif not calcLib.gemIsType(effect.gemData, value.keyword, true) then
 			match = false
 		end
 		if match then
@@ -669,7 +632,7 @@ local function applyGemMods(effect, modList, matches, trackSources)
 	end
 end
 
-local function applySocketedGemMods(env, effect, groupCfg, gemIndex, processedSockets, skillPrep, slotProperties)
+local function applySocketedGemMods(env, effect, groupCfg, gemIndex, processedSockets, slotProperties)
 	local gemInstance = effect.srcInstance
 	local item = env.player.itemList[groupCfg.slotName]
 	local socket = item and item.sockets and item.sockets[gemIndex]
@@ -684,17 +647,8 @@ local function applySocketedGemMods(env, effect, groupCfg, gemIndex, processedSo
 		socketNum = gemIndex,
 		socketColor = socket and socket.color,
 	}
-	local matches
-	local gem = effect.gemData
-	if skillPrep and env.data.gems[gem.id] == gem then
-		matches = skillPrep.gemTypes[gem]
-		if not matches then
-			matches = { }
-			skillPrep.gemTypes[gem] = matches
-		end
-	end
 	local properties = socket and not slotProperties and env.modDB:Tabulate("LIST", cfg, "GemProperty") or groupCfg.propertyModList
-	applyGemMods(effect, properties, matches, not env.reportCache)
+	applyGemMods(effect, properties, not env.reportCache)
 	if env.requirementsTableGems then
 		gemInstance.reqOverride = effect.req
 	end
@@ -762,17 +716,7 @@ local function addBestSupport(supportEffect, appliedSupportList, mode)
 	end
 end
 
--- Passive overrides can change which item occupies a slot. The sockets and
--- enabled, non-generated gems of that item stay fixed within one report.
 local function countSocketedGems(env, slotName, item)
-	local cache = env.reportCache
-	if cache then
-		cache.sockets = cache.sockets or { }
-		local counts = cache.sockets[slotName]
-		if counts and counts.item == item then
-			return counts.filled, counts.colours, counts.active, counts.empty, counts.overflow
-		end
-	end
 	local empty = { R = 0, G = 0, B = 0, W = 0 }
 	local capacity = 0
 	local socketedGems = { }
@@ -816,9 +760,6 @@ local function countSocketedGems(env, slotName, item)
 		end
 	end
 	local overflow = #socketedGems > capacity
-	if cache then
-		cache.sockets[slotName] = { item = item, filled = filled, colours = colours, active = socketedSkillGems, empty = empty, overflow = overflow }
-	end
 	return filled, colours, socketedSkillGems, empty, overflow
 end
 
@@ -867,13 +808,7 @@ function calcs.initEnv(build, mode, override, specEnv, queryObserver)
 					break
 				end
 			end
-			if cache then
-				if cache.build ~= build or cache.spec ~= build.spec or cache.revision ~= build.outputRevision then
-					wipeTable(cache)
-					cache.build, cache.spec, cache.revision = build, build.spec, build.outputRevision
-				end
-				env.reportCache = cache
-			end
+			env.reportCache = cache
 		elseif specEnv and specEnv.costCache and mode == "CALCULATOR" and not queryObserver and not next(override) then
 			-- MAIN checks several skills against the same unmodified build.
 			-- These probes consume costs only and share no state with reports.
@@ -1963,16 +1898,6 @@ function calcs.initEnv(build, mode, override, specEnv, queryObserver)
 			env.mainSocketGroup = build.mainSocketGroup
 		end
 
-		-- Only immutable game data can outlive a candidate. Resolve the current
-		-- modifier buckets, socket colours and gem instances on every pass.
-		local skillPrep
-		if env.reportCache and not env.queryObserver and mode == "CALCULATOR" then
-			skillPrep = env.reportCache.skillPrep
-			if not skillPrep then
-				skillPrep = { gemTypes = { }, stats = { } }
-				env.reportCache.skillPrep = skillPrep
-			end
-		end
 		-- Slot-only lookups are also safe for ordinary comparisons without a report cache.
 		-- Observed passes still need to record each socket dependency.
 		local slotProperties = mode == "CALCULATOR" and not env.queryObserver
@@ -2106,7 +2031,7 @@ function calcs.initEnv(build, mode, override, specEnv, queryObserver)
 								gemInstance.supportEffect = supportEffect
 							end
 							if gemInstance.gemData then
-								applySocketedGemMods(env, supportEffect, groupCfg, gemIndex, processedSockets, skillPrep, slotProperties)
+								applySocketedGemMods(env, supportEffect, groupCfg, gemIndex, processedSockets, slotProperties)
 							end
 							-- Validate support gem level in case there is no active skill (and no full calculation)
 							calcLib.validateGemLevel(supportEffect)
@@ -2161,7 +2086,7 @@ function calcs.initEnv(build, mode, override, specEnv, queryObserver)
 									gemData = gemInstance.gemData,
 								}
 								if gemInstance.gemData then
-									applySocketedGemMods(env, activeEffect, groupCfg, gemIndex, processedSockets, skillPrep, slotProperties)
+									applySocketedGemMods(env, activeEffect, groupCfg, gemIndex, processedSockets, slotProperties)
 								end
 								if env.mode == "MAIN" then
 									gemInstance.displayEffect = activeEffect
@@ -2303,7 +2228,7 @@ function calcs.initEnv(build, mode, override, specEnv, queryObserver)
 
 		-- Build skill modifier lists
 		for _, activeSkill in pairs(env.player.activeSkillList) do
-			calcs.buildActiveSkillModList(env, activeSkill, skillPrep and skillPrep.stats)
+			calcs.buildActiveSkillModList(env, activeSkill)
 		end
 	else
 		-- Wipe skillData and readd required data the rest of the data will be added by the rest of code this stops iterative calculations on skillData not being reset

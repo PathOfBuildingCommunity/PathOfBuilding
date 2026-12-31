@@ -42,50 +42,6 @@ local function getCachedOutputValue(env, activeSkill, ...)
 	return unpack(tempValues)
 end
 
--- A passive report keeps its equipped item lists fixed. Only the effect
--- multiplier can change the scaling. Store just the values and grouping key.
--- Each candidate still evaluates conditions on its own actor.
-local function scaledFlaskMods(env, source, scale, cache, groupByMods)
-	local entry = cache and cache[source]
-	if entry and entry.scale == scale and (not groupByMods or entry.key) then
-		if scale == 1 then
-			return source, entry.key
-		end
-		local mods = { }
-		for i, mod in ipairs(source) do
-			mods[i] = copyTable(mod)
-			mods[i].value = entry[i]
-		end
-		return mods, entry.key
-	end
-
-	local mods = calcs.newModList(env)
-	mods:ScaleAddList(source, scale)
-	local key = entry and entry.key
-	if groupByMods and not key then
-		key = ""
-		for _, mod in ipairs(source) do
-			key = key .. modLib.formatModParams(mod) .. "&"
-		end
-	end
-	if cache then
-		local nextEntry = { scale = scale, key = key }
-		for i, mod in ipairs(mods) do
-			if type(mod.value) ~= "number" and type(mod.value) ~= "boolean" then
-				return mods, key
-			end
-			for _, tag in ipairs(mod) do
-				if tag.type ~= "Condition" and tag.type ~= "Global" then
-					return mods, key
-				end
-			end
-			nextEntry[i] = mod.value
-		end
-		cache[source] = nextEntry
-	end
-	return mods, key
-end
-
 -- Merge an instance of a buff, taking the highest value of each modifier
 local function mergeBuff(env, src, destTable, destKey)
 	if not destTable[destKey] then
@@ -1786,11 +1742,6 @@ function calcs.perform(env, skipEHP, stopAfterPlayerStat)
 		local flaskBuffsNonPlayer = {}
 		local flaskBuffsPerBaseNonPlayer = {}
 		local flaskBuffsNonUtility = {}
-		local cache
-		if env.reportCache and not onlyRecovery and next(flasks) then
-			cache = env.reportCache.flaskMods or { }
-			env.reportCache.flaskMods = cache
-		end
 
 		local function calcFlaskMods(item, baseName, buffModList, modList, onlyMinion)
 			local flaskEffectInc = effectInc + item.flaskData.effectInc
@@ -1825,7 +1776,8 @@ function calcs.perform(env, skipEHP, stopAfterPlayerStat)
 			-- so utility flasks are grouped by base, unique flasks are grouped by name, and magic flasks by their modifiers
 			if buffModList[1] then
 				if not onlyMinion then
-					local srcList = scaledFlaskMods(env, buffModList, effectMod, cache)
+					local srcList = calcs.newModList(env)
+					srcList:ScaleAddList(buffModList, effectMod)
 					mergeBuff(env, srcList, flaskBuffs, baseName)
 					if not isUtilityFlask then
 						mergeBuff(env, srcList, flaskBuffsNonUtility, baseName)
@@ -1840,10 +1792,16 @@ function calcs.perform(env, skipEHP, stopAfterPlayerStat)
 			end
 
 			if modList[1] then
-				local grouped = item.rarity ~= "UNIQUE" and item.rarity ~= "RELIC"
-				local srcList, key = scaledFlaskMods(env, modList, effectMod, cache, grouped)
-				if not grouped then
+				local srcList = calcs.newModList(env)
+				srcList:ScaleAddList(modList, effectMod)
+				local key
+				if item.rarity == "UNIQUE" or item.rarity == "RELIC" then
 					key = item.title
+				else
+					key = ""
+					for _, mod in ipairs(modList) do
+						key = key .. modLib.formatModParams(mod) .. "&"
+					end
 				end
 				if not onlyRecovery then
 					mergeBuff(env, srcList, flaskBuffs, key)

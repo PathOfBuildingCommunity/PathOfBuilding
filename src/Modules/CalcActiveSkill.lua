@@ -49,30 +49,11 @@ local function mergeLevelMod(modList, mod, value)
 	end
 end
 
--- Only keep the last numeric stat table for each static granted effect.
--- A call that applies extra stats builds its own writable table.
-local function getSkillStats(env, effect, cache)
-	local granted = effect.grantedEffect
-	if not cache or env.data.skills[granted.id] ~= granted then
-		return calcLib.buildSkillInstanceStats(effect, granted)
-	end
-	local entry = cache[granted]
-	if not entry then
-		entry = { }
-		cache[granted] = entry
-	elseif entry.level == effect.level and entry.quality == effect.quality and entry.actorLevel == effect.actorLevel then
-		return entry.stats
-	end
-	entry.level, entry.quality, entry.actorLevel = effect.level, effect.quality, effect.actorLevel
-	entry.stats = calcLib.buildSkillInstanceStats(effect, granted)
-	return entry.stats
-end
-
 -- Merge skill modifiers with given mod list
-function calcs.mergeSkillInstanceMods(env, modList, skillEffect, extraStats, statsCache)
+function calcs.mergeSkillInstanceMods(env, modList, skillEffect, extraStats)
 	calcLib.validateGemLevel(skillEffect)
 	local grantedEffect = skillEffect.grantedEffect	
-	local stats = getSkillStats(env, skillEffect, (not extraStats or not extraStats[1]) and statsCache)
+	local stats = calcLib.buildSkillInstanceStats(skillEffect, grantedEffect)
 	if extraStats and extraStats[1] then
 		for _, stat in pairs(extraStats) do
 			stats[stat.key] = (stats[stat.key] or 0) + stat.value
@@ -213,8 +194,7 @@ function calcs.copyActiveSkill(env, mode, skill)
 	-- for another pass. Preserve private report setup for the same override.
 	local setup = { skipBaseSnapshot = true, reportCache = env.reportCache }
 	local newEnv = calcs.initEnv(env.build, mode, env.override, setup, env.queryObserver)
-	local prep = newEnv.reportCache and newEnv.reportCache.skillPrep
-	calcs.buildActiveSkillModList(newEnv, newSkill, prep and prep.stats)
+	calcs.buildActiveSkillModList(newEnv, newSkill)
 	newSkill.skillModList = new("ModList"):ModList(newSkill.baseSkillModList)
 	if newSkill.minion then
 		newSkill.minion.modDB = new("ModDB"):ModDB(nil, env.queryObserver)
@@ -282,7 +262,7 @@ local function getWeaponFlags(env, weaponData, weaponTypes)
 end
 
 -- Build list of modifiers for given active skill
-function calcs.buildActiveSkillModList(env, activeSkill, statsCache)
+function calcs.buildActiveSkillModList(env, activeSkill)
 	local skillTypes = activeSkill.skillTypes
 	local skillFlags = activeSkill.skillFlags
 	local activeEffect = activeSkill.activeEffect
@@ -409,7 +389,7 @@ function calcs.buildActiveSkillModList(env, activeSkill, statsCache)
 	end
 
 	-- Apply stat-map flagged skill flags.
-	for stat, statValue in pairs(getSkillStats(env, activeEffect, statsCache)) do
+	for stat, statValue in pairs(calcLib.buildSkillInstanceStats(activeEffect, activeGrantedEffect)) do
 		local map = activeGrantedEffect.statMap[stat]
 		if statValue ~= 0 and map and map.skillFlag then
 			skillFlags[map.skillFlag] = true
@@ -579,7 +559,7 @@ function calcs.buildActiveSkillModList(env, activeSkill, statsCache)
 	-- Add support gem modifiers to skill mod list
 	for _, skillEffect in pairs(activeSkill.effectList) do
 		if skillEffect.grantedEffect.support then
-			calcs.mergeSkillInstanceMods(env, skillModList, skillEffect, nil, statsCache)
+			calcs.mergeSkillInstanceMods(env, skillModList, skillEffect)
 			local level = skillEffect.grantedEffect.levels[skillEffect.level]
 			if level.manaMultiplier then
 				skillModList:NewMod("SupportManaMultiplier", "MORE", level.manaMultiplier, skillEffect.grantedEffect.modSource)
@@ -642,7 +622,7 @@ function calcs.buildActiveSkillModList(env, activeSkill, statsCache)
 
 	-- Add active gem modifiers
 	activeEffect.actorLevel = activeSkill.actor.minionData and activeSkill.actor.level
-	calcs.mergeSkillInstanceMods(env, skillModList, activeEffect, skillModList:List(activeSkill.skillCfg, "ExtraSkillStat"), statsCache)
+	calcs.mergeSkillInstanceMods(env, skillModList, activeEffect, skillModList:List(activeSkill.skillCfg, "ExtraSkillStat"))
 	activeEffect.grantedEffectLevel = activeGrantedEffect.levels[activeEffect.level]
 
 	-- Add extra modifiers from granted effect level

@@ -23,7 +23,7 @@ A filter change replaces the unfinished request. Closing the list partway throug
 | Lifetime | Reusable data | Conditions |
 | --- | --- | --- |
 | One calculation | [Slot-wide gem modifiers](../src/Modules/CalcActiveSkill.lua) | Check each gem against the list. Socket conditions, modifiers granted during socket processing and query observation can require separate lookups. |
-| One builder run | Private calculator preparation | The build, spec and kind of override must match. Keep mutable actor tables separate. Check socket, skill, flask, jewel and scaled passive inputs before reusing data. |
+| One builder run | The parsed base modifiers, and the prepared items and skills | The build, spec and kind of override must match. Keep mutable actor tables separate. |
 | Same metric and build | Completed node, mastery, path and cluster scores | A larger depth adds candidates. Shrinking clears out-of-range scores and rebuilds the maxima. **All** removes the distance limit. |
 | Same output revision | Eligible results for Full DPS and for the other metrics. One calculation supplies every metric it has finished, except when the candidate was skipped | Two caches, each limited to 10,000 single and path keys combined. Check the baseline and validation mode. `BuildOutput` invalidates both and cancels the builder. A view change alone leaves the [build revision](../src/Modules/Build.lua) intact. |
 
