@@ -1053,22 +1053,18 @@ function TradeQueryGeneratorClass:FinishQuery()
 	end
 
 	for k, v in pairs(self.calcContext.special.queryExtra or {}) do
-		complexityBudget = complexityBudget - 2
 		queryTable[k] = v
 	end
 
 	-- and filters specified by the user
 	for _, entry in ipairs(requiredMods) do
-		complexityBudget = complexityBudget - 4
 		t_insert(andGroup.filters, { id = entry.tradeId, value = { min = entry.value } })
 	end
 	for _, entry in ipairs(blockedMods) do
-		complexityBudget = complexityBudget - 4
 		t_insert(notGroup.filters, { id = entry.tradeId, value = { min = entry.value } })
 	end
 	local options = self.calcContext.options
 	if not options.includeMirrored then
-		complexityBudget = complexityBudget - 3
 		queryTable.filters.misc_filters = {
 			disabled = false,
 			filters = {
@@ -1077,8 +1073,8 @@ function TradeQueryGeneratorClass:FinishQuery()
 		}
 	end
 
-	if options.maxPrice and options.maxPrice > 0 then
-		complexityBudget = complexityBudget - 3
+	local maxPrice = options.maxPrice and options.maxPrice > 0 and options.maxPrice or nil
+	if maxPrice or options.maxPriceType then
 		queryTable.filters.trade_filters = {
 			filters = {
 				price = {
