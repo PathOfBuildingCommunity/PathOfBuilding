@@ -46,11 +46,11 @@ Start with **Tree → Show Node Power → Full DPS**, depth **3**. Compare the s
 
 ### Reading the Per Point column
 
-These captures use [Penance Brand](https://pob.codes/b/wBF3_TBaphk), depth **3**, sorted by **Full DPS**. The first list is ready to use. The dashes indicate pending path values.
+These captures use a [Lightning Arrow Deadeye](https://pobb.in/IFlo9Qr7TpmU) on tree 3.30, depth **3**, sorted by **Full DPS**. The first list is ready to use. The dashes indicate pending path values.
 
 ![Full DPS with the Calc. Per Point heading and dashes for the paths](images/powerReportFullDPS.png)
 
-After clicking **Calc. Per Point**, sort by **Full DPS** again. Static Blows shows a single-node gain of 2,755,040.6 and a gain of 1,492,313.7 per point across its three-point path.
+After clicking **Calc. Per Point**, sort by **Full DPS** again. Martial Prowess shows a single-node gain of 543,266.5 and a gain of 338,823.6 per point across its two-point path, because the Bow Damage passive leading to it adds damage as well.
 
 ![Full DPS after requesting paths and restoring the original sort](images/powerReportPerPoint.png)
 
@@ -82,7 +82,7 @@ CI=true luajit ../tests/benchmark_power_report.lua trigger All point FullDPS sco
 | Metric | A Node Power stat key such as `FullDPS`, `TotalDPS` (Hit DPS), `Life` or `TotalEHP`. |
 | Output | `counts` separates empty baselines from candidate calls. Paths are the subset with multiple nodes. `time` uses `os.clock` in milliseconds and enables coroutine yielding on a running clock. `scores` prints sorted tab-separated records with ten significant digits. |
 
-For a numerical comparison, select the lines starting with the same action and a tab. Compare `point` from the direct and stepped runs. The records include non-negative heatmap scores, mastery effects, maxima and visible rows. A deferred path reads `pending`. Sorting removes incidental iteration order while preserving duplicate rows. Run timings separately from counts and score output. Compare timings only on the same platform because `os.clock` can measure CPU time.
+For a numerical comparison, select the lines starting with the same action and a tab. Compare `point` from the direct and stepped runs. The records include non-negative heatmap scores, mastery effects, maxima and visible rows. A deferred path reads `pending`. Sorting removes incidental iteration order while preserving duplicate rows. Timeless Jewels have no effect here, because the headless wrapper does not unpack their data, and some builds with one fail to run. Run timings separately from counts and score output. Compare timings only on the same platform because `os.clock` can measure CPU time.
 
 ## Tried without enough gain
 
