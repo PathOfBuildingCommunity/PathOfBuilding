@@ -1,3 +1,12 @@
+VERSION[beta][2027/01/01]
+
+--- Fixed Bugs ---
+* Fix error when the Calcs tab search contains ( or  ([ZainnQureshii)
+
+--- Other changes ---
+* Add Unique generation docs (github-actions[bot])
+* Fix PoE1 changelog release links (sabinkleo)
+
 VERSION[2.69.1][2026/12/06]
 
 --- Fixed Crashes ---

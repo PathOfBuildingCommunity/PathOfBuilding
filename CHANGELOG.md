@@ -1,5 +1,18 @@
 # Changelog
 
+## [beta](https://github.com/PathOfBuildingCommunity/PathOfBuilding/tree/beta) (2027/01/01)
+
+[Full Changelog](https://github.com/PathOfBuildingCommunity/PathOfBuilding/compare/v2.69.1...beta)
+
+
+## What's Changed
+### Fixed Bugs
+- Fix error when the Calcs tab search contains ( or [ [\#10664](https://github.com/PathOfBuildingCommunity/PathOfBuilding/pull/10664) ([ZainnQureshii](https://github.com/ZainnQureshii))
+### Other changes
+- Add Unique generation docs [\#10678](https://github.com/PathOfBuildingCommunity/PathOfBuilding/pull/10678) ([github-actions](https://github.com/github-actions)[bot])
+- Fix PoE1 changelog release links [\#10695](https://github.com/PathOfBuildingCommunity/PathOfBuilding/pull/10695) ([sabinkleo](https://github.com/sabinkleo))
+
+
 ## [v2.69.1](https://github.com/PathOfBuildingCommunity/PathOfBuilding/tree/v2.69.1) (2026/12/06)
 
 [Full Changelog](https://github.com/PathOfBuildingCommunity/PathOfBuilding/compare/v2.69.0...v2.69.1)
