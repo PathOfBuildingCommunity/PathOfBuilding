@@ -294,7 +294,7 @@ data.misc = { -- magic numbers
 	-- more iterations would reduce the cases where max hit would result in overkill damage or leave some life.
 	maxHitSmoothingPasses = 8,
 	-- maximum increase for stat weights, only used in trader for now.
-	maxStatIncrease = 2, -- 100% increased
+	maxStatIncrease = 10, -- 1000% increased
 	-- PvP scaling used for hogm
 	PvpElemental1 = 0.55,
 	PvpElemental2 = 150,
